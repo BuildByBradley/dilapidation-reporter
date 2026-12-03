@@ -10,15 +10,31 @@ import { useLive } from '../../lib/useLive';
 import type { Photo } from '../../lib/types';
 import { PhotoMarkup } from './PhotoMarkup';
 
-/** Full-size photo, with rotate and zoom-and-crop that save over the photo (caption, order and cover stay). */
-export function Lightbox({ photo: initial, onClose, readOnly = false }: { photo: Photo; onClose: () => void; readOnly?: boolean }) {
+/**
+ * Full-size photo, with rotate and zoom-and-crop that save over the photo (caption, order and cover stay).
+ * Given the finding's photos, ‹ › buttons (and the arrow keys) step through them.
+ */
+export function Lightbox({ photo: start, photos = [], onClose, readOnly = false }: { photo: Photo; photos?: Photo[]; onClose: () => void; readOnly?: boolean }) {
   const toast = useToast();
+  const [currentId, setCurrentId] = useState(start.id);
+  const index = photos.findIndex((p) => p.id === currentId);
+  const initial = photos[index] ?? start;
   const [photo] = useLive(() => db.photos.get(initial.id), [initial.id], initial);
   const [asset] = useLive(() => (photo ? db.assets.get(photo.assetId) : Promise.resolve(undefined)), [photo?.assetId], undefined);
   const blob = useStoredBlob(asset?.displayBlobId);
   const url = useObjectUrl(blob);
   const [cropping, setCropping] = useState(false);
   const [busy, setBusy] = useState(false);
+  const stepRef = useRef<(d: 1 | -1) => void>(() => {});
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
+      e.preventDefault(); stepRef.current(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, []);
   if (!photo) return null;
   const save = async (label: string, make: (b: Blob, filename: string) => Promise<repo.ProcessedImage>) => {
     if (!blob || !asset) return;
@@ -28,8 +44,11 @@ export function Lightbox({ photo: initial, onClose, readOnly = false }: { photo:
     finally { setBusy(false); }
   };
   const edit = !readOnly && !!blob;
+  const many = photos.length > 1 && index >= 0 && !cropping;
+  const step = (d: 1 | -1) => { if (many && !busy) setCurrentId(photos[(index + d + photos.length) % photos.length].id); };
+  stepRef.current = step;
   return (
-    <Dialog title={cropping ? 'Zoom and crop photo' : 'Photo'} wide onClose={onClose}
+    <Dialog title={cropping ? 'Zoom and crop photo' : many ? `Photo ${index + 1} of ${photos.length}` : 'Photo'} wide onClose={onClose}
       footer={cropping ? undefined : edit ? <>
         <button disabled={busy} aria-label="Rotate left" onClick={() => save('rotate', (b, n) => rotatePhoto(b, n, -1))}>⟲ Rotate left</button>
         <button disabled={busy} aria-label="Rotate right" onClick={() => save('rotate', (b, n) => rotatePhoto(b, n, 1))}>⟳ Rotate right</button>
@@ -40,7 +59,11 @@ export function Lightbox({ photo: initial, onClose, readOnly = false }: { photo:
         <PhotoCrop src={blob} onCancel={() => setCropping(false)} onDone={(r) => save('crop', (b, n) => cropPhoto(b, n, r))} />
       ) : (
         <>
-          {url ? <img className="lightbox-img" src={url} alt={photo.caption || 'Finding photo'} /> : <p>Loading…</p>}
+          <div className="lightbox-stage">
+            {many && <button className="lightbox-nav prev" aria-label="Previous photo" title="Previous photo (←)" onClick={() => step(-1)}>‹</button>}
+            {url ? <img key={photo.id} className="lightbox-img" src={url} alt={photo.caption || 'Finding photo'} /> : <p>Loading…</p>}
+            {many && <button className="lightbox-nav next" aria-label="Next photo" title="Next photo (→)" onClick={() => step(1)}>›</button>}
+          </div>
           {busy && <p className="small" role="status">Saving…</p>}
           {photo.caption && <p>{photo.caption}</p>}
         </>
@@ -188,7 +211,7 @@ export function PhotoSection({ findingId, photos, readOnly }: { findingId: strin
       </ul>
       {cameraOpen && <CameraDialog onClose={() => setCameraOpen(false)} onFallback={() => captureRef.current?.click()}
         onAccept={async (blob) => { await addFiles([new File([blob], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' })]); }} />}
-      {viewing && <Lightbox photo={viewing} readOnly={readOnly} onClose={() => setViewing(null)} />}
+      {viewing && <Lightbox photo={viewing} photos={photos} readOnly={readOnly} onClose={() => setViewing(null)} />}
       {cropping && (
         <Dialog title="Zoom and crop photo" wide onClose={() => setCropping(null)}>
           <PhotoCrop src={cropping.blob} onCancel={() => setCropping(null)} onDone={async (r) => {
