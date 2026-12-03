@@ -5,10 +5,11 @@ import { registerFlush } from '../../data/flush';
 import * as repo from '../../data/repo';
 import { NEW_CATEGORY, promptNewCategory } from '../categories/newCategory';
 import { WordingField } from './WordingField';
+import { DefectTicks } from './DefectTicks';
 import { SEVERITIES, type Category, type Finding, type Floor, type Photo, type Severity } from '../../lib/types';
 
-type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string };
-const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId });
+type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string; incomplete: boolean; latentDefect: boolean };
+const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId, incomplete: !!f.incomplete, latentDefect: !!f.latentDefect });
 
 export function FindingEditor({ finding, allFindings = [], categories, floors, photos, readOnly, onRelocate, onDeleted, onClose }: {
   finding: Finding; allFindings?: Finding[]; categories: Category[]; floors: Floor[]; photos: Photo[]; readOnly: boolean;
@@ -107,6 +108,7 @@ export function FindingEditor({ finding, allFindings = [], categories, floors, p
           {SEVERITIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select></label>
       </div>
+      <DefectTicks value={f} disabled={readOnly} onChange={(k, v) => change({ [k]: v }, true)} />
       <p className="small muted">Severity is an observation label for this record, not a safety determination.</p>
       {wording('description', 'Description', 4)}
       <label>Location notes<textarea rows={2} value={f.locationNotes} disabled={readOnly} onChange={(e) => change({ locationNotes: e.target.value })} /></label>

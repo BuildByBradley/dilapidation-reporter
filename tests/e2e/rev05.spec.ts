@@ -84,3 +84,36 @@ test('titles: suggestions while typing, picked title is linked, renaming one ren
   await expect.poll(async () => (await dbAll(page, 'findings')).some((f) => f.title === 'Flaking paint to ceiling')).toBe(true);
   expect((await byRef(page, 'L2-002'))?.title).toBe('Flaking paint to wall');
 });
+
+test('defect type: tick Incomplete / Latent defect (either or both) and they show in the report header and CSV', async ({ page }) => {
+  await openSample(page);
+  await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
+  const editor = page.getByTestId('finding-editor');
+  await editor.getByRole('checkbox', { name: 'Incomplete' }).check();
+  await editor.getByRole('checkbox', { name: 'Latent defect' }).check();
+  await expect.poll(async () => { const f = await byRef(page, 'G-001'); return [f?.incomplete, f?.latentDefect]; }).toEqual([true, true]);
+  await page.getByTestId('finding-row').filter({ hasText: 'G-002' }).click();
+  await editor.getByRole('checkbox', { name: 'Latent defect' }).check();
+  await expect.poll(async () => (await byRef(page, 'G-002'))?.latentDefect).toBe(true);
+  await expect(page.getByTestId('finding-row').filter({ hasText: 'G-001' })).toContainText('Incomplete · Latent defect');
+  // unticking works too
+  await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
+  await editor.getByRole('checkbox', { name: 'Incomplete' }).uncheck();
+  await editor.getByRole('checkbox', { name: 'Incomplete' }).check();
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  const block = (ref: string) => page.getByTestId('report-finding').filter({ has: page.locator('.f-ref', { hasText: ref }) });
+  await expect(block('G-001').getByTestId('defect-tags')).toHaveText(/Incomplete\s*Latent defect/);
+  await expect(block('G-002').getByTestId('defect-tags')).toHaveText('Latent defect');
+  await expect(block('L1-001').getByTestId('defect-tags')).toHaveCount(0);
+  // inside the header, under the category / floor labels
+  const head = await block('G-001').locator('.f-head').boundingBox(), tags = await block('G-001').getByTestId('defect-tags').boundingBox();
+  const labels = await block('G-001').locator('.f-head .f-labels').first().boundingBox();
+  expect(tags!.y).toBeGreaterThan(labels!.y + labels!.height - 1);
+  expect(tags!.y + tags!.height).toBeLessThanOrEqual(head!.y + head!.height);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
+  const csv = (await import('node:fs')).readFileSync((await dl.path())!, 'utf8').split('\r\n');
+  expect(csv.find((l) => l.startsWith('G-001'))).toMatch(/,yes,yes$/);
+  expect(csv.find((l) => l.startsWith('G-002'))).toMatch(/,no,yes$/);
+  expect(csv.find((l) => l.startsWith('L1-001'))).toMatch(/,no,no$/);
+});

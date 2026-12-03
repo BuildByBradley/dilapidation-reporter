@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { severityLabel, SEVERITIES, type Category, type Finding, type Floor } from '../../lib/types';
+import { defectLabels, severityLabel, SEVERITIES, type Category, type Finding, type Floor } from '../../lib/types';
 
 export function FindingsList({ findings, floors, categories, selectedId, onSelect }: {
   findings: Finding[]; floors: Floor[]; categories: Category[]; selectedId: string | null; onSelect(id: string): void;
@@ -39,7 +39,7 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
               <span className="swatch" style={{ background: catMap.get(f.categoryId)?.colour }} aria-hidden="true" />
               <span className="finding-text">
                 <span><strong>{f.reference}</strong> {f.title}</span>
-                <span className="muted small">{floorMap.get(f.floorId)?.name} · {catMap.get(f.categoryId)?.name} · {severityLabel(f.severity)}{f.locationNeedsReview ? ' · ⚠ location needs review' : ''}</span>
+                <span className="muted small">{floorMap.get(f.floorId)?.name} · {catMap.get(f.categoryId)?.name} · {severityLabel(f.severity)}{defectLabels(f).map((l) => ` · ${l}`).join('')}{f.locationNeedsReview ? ' · ⚠ location needs review' : ''}</span>
               </span>
             </button>
           </li>

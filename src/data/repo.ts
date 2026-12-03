@@ -322,6 +322,7 @@ export async function countFloorFindings(floorId: string) {
 export type NewFinding = {
   floorId: string; u: number; v: number; categoryId: string; title: string;
   severity?: Severity; description?: string; locationNotes?: string;
+  incomplete?: boolean; latentDefect?: boolean;
   /** Link the title / description to wording already used in the project (see {@link WordingChoice}). */
   titleLink?: WordingChoice; descriptionLink?: WordingChoice;
 };
@@ -440,6 +441,7 @@ export async function createFinding(input: NewFinding): Promise<Finding> {
       id: uuid(), projectId: project.id, floorId: floor.id, reference: formatReference(number, code),
       u: input.u, v: input.v, categoryId: cat.id, severity: input.severity ?? 'not_assessed', title: input.title.trim(),
       description: input.description ?? '', locationNotes: input.locationNotes ?? '', locationNeedsReview: false, createdAt: t, updatedAt: t,
+      ...(input.incomplete ? { incomplete: true } : {}), ...(input.latentDefect ? { latentDefect: true } : {}),
     };
     for (const [field, choice] of [['title', input.titleLink], ['description', input.descriptionLink]] as const) {
       if (!choice) continue;
@@ -453,7 +455,7 @@ export async function createFinding(input: NewFinding): Promise<Finding> {
     return finding;
   }));
 }
-export type FindingPatch = Partial<Pick<Finding, 'title' | 'description' | 'locationNotes' | 'severity' | 'categoryId' | 'floorId'>>;
+export type FindingPatch = Partial<Pick<Finding, 'title' | 'description' | 'locationNotes' | 'severity' | 'categoryId' | 'floorId' | 'incomplete' | 'latentDefect'>>;
 export async function updateFinding(id: string, patch: FindingPatch): Promise<void> {
   return tracked(() => db.transaction('rw', [db.findings, db.categories, db.projects], async () => {
     const f = await db.findings.get(id);
@@ -517,7 +519,7 @@ export async function copyFindingToFloors(findingId: string, floorIds: string[])
       const floor = await db.floors.get(floorId);
       if (!floor || floor.projectId !== src.projectId) throw new RepoError('Floor not found');
       const copy = await createFinding({ floorId, u: src.u, v: src.v, categoryId: src.categoryId, title: src.title, severity: src.severity,
-        description: src.description, locationNotes: src.locationNotes,
+        description: src.description, locationNotes: src.locationNotes, incomplete: src.incomplete, latentDefect: src.latentDefect,
         titleLink: src.titleLinkId ? { text: src.title, linkId: src.titleLinkId } : undefined,
         descriptionLink: src.descriptionLinkId ? { text: src.description, linkId: src.descriptionLinkId } : undefined });
       const t = nowIso();
