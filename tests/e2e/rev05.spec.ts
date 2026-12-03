@@ -117,3 +117,30 @@ test('defect type: tick Incomplete / Latent defect (either or both) and they sho
   expect(csv.find((l) => l.startsWith('G-002'))).toMatch(/,no,yes$/);
   expect(csv.find((l) => l.startsWith('L1-001'))).toMatch(/,no,no$/);
 });
+
+test('photo viewer: previous / next buttons and arrow keys step through the finding\'s photos', async ({ page }) => {
+  await openSample(page);
+  await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
+  const editor = page.getByTestId('finding-editor');
+  const captions = await editor.getByTestId('photo-item').locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(captions.length).toBe(2);
+  await editor.getByRole('button', { name: 'Open photo 1 full size' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Photo 1 of 2' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('.lightbox-img')).toHaveAttribute('alt', captions[0]);
+  await dlg.getByRole('button', { name: 'Next photo' }).click();
+  const dlg2 = page.getByRole('dialog', { name: 'Photo 2 of 2' });
+  await expect(dlg2.locator('.lightbox-img')).toHaveAttribute('alt', captions[1]);
+  await dlg2.getByRole('button', { name: 'Next photo' }).click(); // wraps round
+  await expect(page.getByRole('dialog', { name: 'Photo 1 of 2' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('dialog', { name: 'Photo 2 of 2' }).locator('.lightbox-img')).toHaveAttribute('alt', captions[1]);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog', { name: 'Photo 1 of 2' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // a finding with one photo shows no arrows
+  await page.getByTestId('finding-row').filter({ hasText: 'G-002' }).click();
+  await editor.getByRole('button', { name: 'Open photo 1 full size' }).click();
+  await expect(page.getByRole('dialog', { name: 'Photo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next photo' })).toHaveCount(0);
+});
