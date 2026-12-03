@@ -192,6 +192,10 @@ fieldset.warn { border: 1px solid var(--warn-line); background: var(--warn); bor
 .report .lbl { display: inline-flex; align-items: center; gap: 1.6mm; height: 6mm; padding: 0 2.4mm; border: 1px solid var(--r-line); font-size: 8.5pt; line-height: 1; white-space: nowrap; background: #fff; color: var(--r-ink-2); }
 .report .lbl b { font-weight: 600; color: var(--r-ink); }
 .report .lbl .k { color: var(--r-muted); font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; }
+/* defect type tags (Incomplete / Latent defect): a second row of the header, under the category and floor */
+.report .f-head.has-tags .f-ref, .report .f-head.has-tags .f-title { grid-row: span 2; }
+.report .f-tags { grid-column: 3; margin-top: 1.5mm; }
+.report .lbl.defect { border-color: var(--r-ink); border-left-width: 1.2mm; text-transform: uppercase; letter-spacing: .05em; font-size: 7.8pt; }
 .report .sw { width: 3mm; height: 3mm; border: 1px solid rgba(0, 0, 0, .35); flex: none; }
 .report .sev svg { width: 3.2mm; height: 3.2mm; flex: none; display: block; }
 .report .sev.major { border-color: var(--r-ink); background: var(--r-ink); color: #fff; } .report .sev.major b { color: #fff; }
@@ -226,6 +230,7 @@ fieldset.warn { border: 1px solid var(--warn-line); background: var(--warn); bor
 .report .report-photo figcaption b { font-weight: 600; color: var(--r-ink); }
 @media (max-width: 700px) {
   .report .f-head { grid-template-columns: auto 1fr; } .report .f-labels { grid-column: 1 / -1; justify-content: flex-start; margin-top: 2mm; }
+  .report .f-head.has-tags .f-ref, .report .f-head.has-tags .f-title { grid-row: auto; } .report .f-tags { margin-top: 1.5mm; }
   .report .f-body { grid-template-columns: 1fr; } .report .plan-x { width: 100%; max-width: 80mm; }
   .report .f-plans { grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); }
   .report .report-photo.l, .report .report-photo.p { grid-column: span 6; } .report .report-photo-img { height: auto; max-height: 60mm; }
@@ -434,3 +439,8 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .desc-suggest-head { padding: 2px 8px 4px; }
 .desc-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: -2px 0 8px; padding: 6px 8px; border-radius: 6px; background: #eef4fc; border: 1px solid #c9dbf3; }
 .desc-link span { flex: 1 1 200px; }
+/* defect type tick boxes (Incomplete / Latent defect) */
+.defect-ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 2px 0 8px; padding: 0; border: 0; }
+.defect-ticks legend { float: left; margin-right: 6px; font-weight: 600; font-size: .9rem; padding: 0; }
+.defect-ticks label.inline { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; }
+.defect-ticks input { width: 18px; height: 18px; margin: 0; }

@@ -297,6 +297,23 @@ describe('linked titles', () => {
   });
 });
 
+describe('defect type flags', () => {
+  it('Incomplete / Latent defect are kept on create, edit, copy to floor, duplicate and backup, and reach the report model', async () => {
+    const { p, floors, cats } = await seeded();
+    const f = await repo.createFinding({ floorId: floors[0].id, u: 0.5, v: 0.5, categoryId: cats[0].id, title: 'Fire door', incomplete: true });
+    expect((await db.findings.get(f.id))).toMatchObject({ incomplete: true });
+    await repo.updateFinding(f.id, { latentDefect: true });
+    const [copy] = await repo.copyFindingToFloors(f.id, [floors[1].id]);
+    expect(await db.findings.get(copy.id)).toMatchObject({ incomplete: true, latentDefect: true });
+    const m = buildReportModel(await repo.loadBundle(p.id));
+    expect(m.floors[0].findings[0].defects).toEqual(['Incomplete', 'Latent defect']);
+    const restored = await repo.saveBundleAsNew(parseBackup(await createBackup(await repo.loadBundle(p.id))));
+    expect((await repo.listFindings(restored.id)).every((x) => x.incomplete && x.latentDefect)).toBe(true);
+    await repo.updateFinding(f.id, { incomplete: false });
+    expect(buildReportModel(await repo.loadBundle(p.id)).floors[0].findings[0].defects).toEqual(['Latent defect']);
+  });
+});
+
 describe('save status (A15)', () => {
   it('never reports Saved after a failed write and can retry', async () => {
     const p = await repo.createProject();

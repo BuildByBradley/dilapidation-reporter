@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Ref } from 'react';
 import { useObjectUrl, useToast } from '../../components/ui';
 import type { WordingChoice, ProcessedImage } from '../../data/repo';
 import { WordingField } from './WordingField';
+import { DefectTicks } from './DefectTicks';
 import { ImportError, cropPhoto, processPhoto, rotatePhoto } from '../../lib/imaging';
 import { PhotoCrop } from '../photos/PhotoCrop';
 import { NEW_CATEGORY, promptNewCategory } from '../categories/newCategory';
@@ -10,7 +11,7 @@ import { CameraDialog } from '../photos/PhotoSection';
 import { PhotoMarkup } from '../photos/PhotoMarkup';
 import { Dialog } from '../../components/ui';
 
-export type NewFindingForm = { title: string; categoryId: string; severity: Severity; description: string; locationNotes: string; titleLink?: WordingChoice; descriptionLink?: WordingChoice };
+export type NewFindingForm = { title: string; categoryId: string; severity: Severity; description: string; locationNotes: string; titleLink?: WordingChoice; descriptionLink?: WordingChoice; incomplete?: boolean; latentDefect?: boolean };
 export const emptyForm = (categoryId = ''): NewFindingForm => ({ title: '', categoryId, severity: 'not_assessed', description: '', locationNotes: '' });
 
 /**
@@ -106,6 +107,7 @@ export function PlacementPanel({ mode, reference, floorName, u, v, assetWidth, a
                 {SEVERITIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select></label>
             </div>
+            <DefectTicks value={form} onChange={(k, v) => setForm({ ...form, [k]: v })} />
             <WordingField field="description" label="Description" rows={compact ? 2 : 3} value={form.description} findings={findings} unsaved
               link={form.descriptionLink}
               onType={(t) => setForm({ ...form, description: t, descriptionLink: undefined })}

@@ -45,7 +45,16 @@ export type Finding = {
   descriptionLinkId?: string;
   /** Linked title, the same way. */
   titleLinkId?: string;
+  /** Defect type flags, independent of severity (either, both or neither). */
+  incomplete?: boolean; latentDefect?: boolean;
 };
+/** Defect type flags a finding can carry, in display order. */
+export const DEFECT_FLAGS = [
+  { key: 'incomplete', label: 'Incomplete' },
+  { key: 'latentDefect', label: 'Latent defect' },
+] as const;
+export type DefectFlag = (typeof DEFECT_FLAGS)[number]['key'];
+export const defectLabels = (f: Partial<Record<DefectFlag, boolean>>) => DEFECT_FLAGS.filter((d) => f[d.key]).map((d) => d.label);
 export type Category = {
   id: string; projectId: string; name: string; colour: string;
   order: number; archived: boolean;

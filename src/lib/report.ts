@@ -1,6 +1,6 @@
 import { referenceNumber } from './ids';
 import { csvRow } from './csv';
-import { severityLabel, SEVERITIES, type Severity } from './types';
+import { defectLabels, severityLabel, SEVERITIES, type Severity } from './types';
 import type { ProjectBundle } from '../data/repo';
 
 export type ReportFloor = {
@@ -10,6 +10,8 @@ export type ReportFloor = {
 export type ReportFinding = {
   id: string; reference: string; title: string; categoryName: string; categoryColour: string; severity: Severity;
   description: string; locationNotes: string; u: number; v: number; locationNeedsReview: boolean;
+  /** Defect type labels (Incomplete, Latent defect), in display order. */
+  defects: string[];
   photos: { id: string; assetId: string; caption: string; order: number }[]; createdAt: string; updatedAt: string; floorName: string;
 };
 export type ReportModel = {
@@ -30,7 +32,7 @@ export function buildReportModel(b: ProjectBundle): ReportModel {
       .map((x): ReportFinding => ({
         id: x.id, reference: x.reference, title: x.title, categoryName: cats.get(x.categoryId)?.name ?? 'Unknown category',
         categoryColour: cats.get(x.categoryId)?.colour ?? '#555', severity: x.severity, description: x.description,
-        locationNotes: x.locationNotes, u: x.u, v: x.v, locationNeedsReview: x.locationNeedsReview, createdAt: x.createdAt, updatedAt: x.updatedAt,
+        locationNotes: x.locationNotes, u: x.u, v: x.v, locationNeedsReview: x.locationNeedsReview, defects: defectLabels(x), createdAt: x.createdAt, updatedAt: x.updatedAt,
         floorName: f.name,
         photos: b.photos.filter((p) => p.findingId === x.id).sort((p, q) => p.order - q.order)
           .map((p) => ({ id: p.id, assetId: p.assetId, caption: p.caption, order: p.order })),
@@ -49,13 +51,14 @@ export function buildReportModel(b: ProjectBundle): ReportModel {
   };
 }
 
-export const CSV_HEADER = ['reference', 'floor', 'title', 'category', 'severity', 'description', 'location notes', 'u', 'v', 'photo count', 'location review required', 'created time', 'updated time'];
+export const CSV_HEADER = ['reference', 'floor', 'title', 'category', 'severity', 'description', 'location notes', 'u', 'v', 'photo count', 'location review required', 'created time', 'updated time', 'incomplete', 'latent defect'];
 export function buildCsv(model: ReportModel): string {
   const rows = [csvRow(CSV_HEADER)];
   for (const f of model.floors) {
     for (const x of f.findings) {
       rows.push(csvRow([x.reference, f.name, x.title, x.categoryName, severityLabel(x.severity), x.description, x.locationNotes,
-        x.u.toFixed(5), x.v.toFixed(5), x.photos.length, x.locationNeedsReview ? 'yes' : 'no', x.createdAt, x.updatedAt]));
+        x.u.toFixed(5), x.v.toFixed(5), x.photos.length, x.locationNeedsReview ? 'yes' : 'no', x.createdAt, x.updatedAt,
+        x.defects.includes('Incomplete') ? 'yes' : 'no', x.defects.includes('Latent defect') ? 'yes' : 'no']));
     }
   }
   return rows.join('\r\n') + '\r\n';
