@@ -51,7 +51,7 @@ test('A19 full report ignores workspace filters and matches stored data; escapes
   // CSV export
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
   const csv = fs.readFileSync((await dl.path())!, 'utf8');
-  expect(csv.split('\r\n')[0]).toBe('reference,floor,title,category,severity,description,location notes,u,v,photo count,location review required,created time,updated time,incomplete,latent defect');
+  expect(csv.split('\r\n')[0]).toBe('reference,floor,title,category,severity,description,location notes,u,v,photo count,location review required,created time,updated time,incomplete,latent defect,status,completed date');
   expect(csv.trim().split('\r\n')).toHaveLength(9);
 });
 

@@ -1,6 +1,6 @@
 import { referenceNumber } from './ids';
 import { csvRow } from './csv';
-import { defectLabels, severityLabel, SEVERITIES, type Severity } from './types';
+import { defectLabels, severityLabel, SEVERITIES, type ReportScope, type Severity } from './types';
 import type { ProjectBundle } from '../data/repo';
 
 export type ReportFloor = {
@@ -12,6 +12,7 @@ export type ReportFinding = {
   description: string; locationNotes: string; u: number; v: number; locationNeedsReview: boolean;
   /** Defect type labels (Incomplete, Latent defect), in display order. */
   defects: string[];
+  completed: boolean; completedAt?: string;
   photos: { id: string; assetId: string; caption: string; order: number }[]; createdAt: string; updatedAt: string; floorName: string;
 };
 export type ReportModel = {
@@ -23,16 +24,17 @@ export type ReportModel = {
 };
 
 /** Derives the report entirely from stored data — independent of workspace filters and camera. */
-export function buildReportModel(b: ProjectBundle): ReportModel {
+export function buildReportModel(b: ProjectBundle, scope: ReportScope = 'all'): ReportModel {
+  const inScope = (x: { completed?: boolean }) => scope === 'all' || (scope === 'completed') === !!x.completed;
   const cats = new Map(b.categories.map((c) => [c.id, c]));
   // Floors ticked out of the report leave no trace in it: no plan page, findings, counts or CSV rows.
   const floors = b.floors.filter((f) => !f.excludeFromReport).sort((a, c) => a.order - c.order);
   const outFloors: ReportFloor[] = floors.map((f) => {
-    const findings = b.findings.filter((x) => x.floorId === f.id).sort((x, y) => referenceNumber(x.reference) - referenceNumber(y.reference) || x.reference.localeCompare(y.reference, undefined, { numeric: true }))
+    const findings = b.findings.filter((x) => x.floorId === f.id && inScope(x)).sort((x, y) => referenceNumber(x.reference) - referenceNumber(y.reference) || x.reference.localeCompare(y.reference, undefined, { numeric: true }))
       .map((x): ReportFinding => ({
         id: x.id, reference: x.reference, title: x.title, categoryName: cats.get(x.categoryId)?.name ?? 'Unknown category',
         categoryColour: cats.get(x.categoryId)?.colour ?? '#555', severity: x.severity, description: x.description,
-        locationNotes: x.locationNotes, u: x.u, v: x.v, locationNeedsReview: x.locationNeedsReview, defects: defectLabels(x), createdAt: x.createdAt, updatedAt: x.updatedAt,
+        locationNotes: x.locationNotes, u: x.u, v: x.v, locationNeedsReview: x.locationNeedsReview, defects: defectLabels(x), completed: !!x.completed, completedAt: x.completed ? x.completedAt : undefined, createdAt: x.createdAt, updatedAt: x.updatedAt,
         floorName: f.name,
         photos: b.photos.filter((p) => p.findingId === x.id).sort((p, q) => p.order - q.order)
           .map((p) => ({ id: p.id, assetId: p.assetId, caption: p.caption, order: p.order })),
@@ -51,14 +53,15 @@ export function buildReportModel(b: ProjectBundle): ReportModel {
   };
 }
 
-export const CSV_HEADER = ['reference', 'floor', 'title', 'category', 'severity', 'description', 'location notes', 'u', 'v', 'photo count', 'location review required', 'created time', 'updated time', 'incomplete', 'latent defect'];
+export const CSV_HEADER = ['reference', 'floor', 'title', 'category', 'severity', 'description', 'location notes', 'u', 'v', 'photo count', 'location review required', 'created time', 'updated time', 'incomplete', 'latent defect', 'status', 'completed date'];
 export function buildCsv(model: ReportModel): string {
   const rows = [csvRow(CSV_HEADER)];
   for (const f of model.floors) {
     for (const x of f.findings) {
       rows.push(csvRow([x.reference, f.name, x.title, x.categoryName, severityLabel(x.severity), x.description, x.locationNotes,
         x.u.toFixed(5), x.v.toFixed(5), x.photos.length, x.locationNeedsReview ? 'yes' : 'no', x.createdAt, x.updatedAt,
-        x.defects.includes('Incomplete') ? 'yes' : 'no', x.defects.includes('Latent defect') ? 'yes' : 'no']));
+        x.defects.includes('Incomplete') ? 'yes' : 'no', x.defects.includes('Latent defect') ? 'yes' : 'no',
+        x.completed ? 'completed' : 'outstanding', x.completedAt?.slice(0, 10) ?? '']));
     }
   }
   return rows.join('\r\n') + '\r\n';

@@ -1,15 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
-import { defectLabels, severityLabel, SEVERITIES, type Category, type Finding, type Floor } from '../../lib/types';
+import { defectLabels, severityLabel, shortDate, SEVERITIES, type Category, type Finding, type Floor } from '../../lib/types';
 
 export function FindingsList({ findings, floors, categories, selectedId, onSelect }: {
   findings: Finding[]; floors: Floor[]; categories: Category[]; selectedId: string | null; onSelect(id: string): void;
 }) {
-  const [floor, setFloor] = useState(''), [cat, setCat] = useState(''), [sev, setSev] = useState(''), [q, setQ] = useState('');
+  const [floor, setFloor] = useState(''), [cat, setCat] = useState(''), [sev, setSev] = useState(''), [q, setQ] = useState(''), [done, setDone] = useState('');
   const listRef = useRef<HTMLUListElement>(null);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const floorMap = useMemo(() => new Map(floors.map((f) => [f.id, f])), [floors]);
   const shown = findings.filter((f) =>
-    (!floor || f.floorId === floor) && (!cat || f.categoryId === cat) && (!sev || f.severity === sev) &&
+    (!floor || f.floorId === floor) && (!cat || f.categoryId === cat) && (!sev || f.severity === sev) && (!done || (done === 'completed') === !!f.completed) &&
     (!q || `${f.reference} ${f.title} ${f.description} ${f.locationNotes}`.toLowerCase().includes(q.toLowerCase())));
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -29,6 +29,7 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
         <select aria-label="Filter by floor" value={floor} onChange={(e) => setFloor(e.target.value)}><option value="">All floors</option>{floors.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
         <select aria-label="Filter by category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.archived ? ' (archived)' : ''}</option>)}</select>
         <select aria-label="Filter by severity" value={sev} onChange={(e) => setSev(e.target.value)}><option value="">All severities</option>{SEVERITIES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>
+        <select aria-label="Filter by status" value={done} onChange={(e) => setDone(e.target.value)}><option value="">Outstanding and completed</option><option value="outstanding">Outstanding</option><option value="completed">Completed</option></select>
       </div>
       {findings.length === 0 && <p className="muted">No findings yet. Isolate a floor, choose <strong>Add pin</strong> and tap the plan.</p>}
       {findings.length > 0 && shown.length === 0 && <p className="muted">No findings match these filters.</p>}
@@ -38,7 +39,7 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
             <button className={`finding-row${f.id === selectedId ? ' selected' : ''}`} aria-pressed={f.id === selectedId} onClick={() => onSelect(f.id)} data-testid="finding-row">
               <span className="swatch" style={{ background: catMap.get(f.categoryId)?.colour }} aria-hidden="true" />
               <span className="finding-text">
-                <span><strong>{f.reference}</strong> {f.title}</span>
+                <span><strong>{f.reference}</strong> {f.title}{f.completed && <span className="done-badge" title={f.completedAt ? `Completed ${shortDate(f.completedAt)}` : 'Completed'}>✓ Completed</span>}</span>
                 <span className="muted small">{floorMap.get(f.floorId)?.name} · {catMap.get(f.categoryId)?.name} · {severityLabel(f.severity)}{defectLabels(f).map((l) => ` · ${l}`).join('')}{f.locationNeedsReview ? ' · ⚠ location needs review' : ''}</span>
               </span>
             </button>

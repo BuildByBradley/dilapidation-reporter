@@ -113,9 +113,9 @@ test('defect type: tick Incomplete / Latent defect (either or both) and they sho
   expect(tags!.y + tags!.height).toBeLessThanOrEqual(head!.y + head!.height);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
   const csv = (await import('node:fs')).readFileSync((await dl.path())!, 'utf8').split('\r\n');
-  expect(csv.find((l) => l.startsWith('G-001'))).toMatch(/,yes,yes$/);
-  expect(csv.find((l) => l.startsWith('G-002'))).toMatch(/,no,yes$/);
-  expect(csv.find((l) => l.startsWith('L1-001'))).toMatch(/,no,no$/);
+  expect(csv.find((l) => l.startsWith('G-001'))).toMatch(/,yes,yes,outstanding,$/);
+  expect(csv.find((l) => l.startsWith('G-002'))).toMatch(/,no,yes,outstanding,$/);
+  expect(csv.find((l) => l.startsWith('L1-001'))).toMatch(/,no,no,outstanding,$/);
 });
 
 test('photo viewer: previous / next buttons and arrow keys step through the finding\'s photos', async ({ page }) => {
@@ -143,4 +143,49 @@ test('photo viewer: previous / next buttons and arrow keys step through the find
   await editor.getByRole('button', { name: 'Open photo 1 full size' }).click();
   await expect(page.getByRole('dialog', { name: 'Photo' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next photo' })).toHaveCount(0);
+});
+
+test('mark items completed; filter the list; report and CSV for outstanding or completed items only', async ({ page }) => {
+  await openSample(page);
+  const all = await dbAll(page, 'findings');
+  await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
+  const editor = page.getByTestId('finding-editor');
+  await editor.getByRole('checkbox', { name: /Completed/ }).check();
+  await expect(editor.locator('.done-tick')).toContainText('marked');
+  await expect.poll(async () => (await byRef(page, 'G-001'))?.completed).toBe(true);
+  await expect(page.getByTestId('finding-row').filter({ hasText: 'G-001' })).toContainText('✓ Completed');
+  await page.getByLabel('Filter by status').selectOption('completed');
+  await expect(page.getByTestId('finding-row')).toHaveCount(1);
+  await page.getByLabel('Filter by status').selectOption('outstanding');
+  await expect(page.getByTestId('finding-row')).toHaveCount(all.length - 1);
+  await page.getByLabel('Filter by status').selectOption('');
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  const ready = () => expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await ready();
+  await expect(page.getByTestId('report-finding')).toHaveCount(all.length);
+  await expect(page.getByTestId('completed-tag')).toHaveCount(1);
+  await expect(page.getByTestId('report-scope')).toHaveCount(0);
+
+  await page.getByLabel('Items to include').selectOption('outstanding');
+  await ready();
+  await expect(page.getByTestId('report-finding')).toHaveCount(all.length - 1);
+  await expect(page.getByTestId('report-scope')).toContainText('Outstanding items only');
+  expect(await page.getByTestId('report').innerText()).not.toContain('G-001');
+  await expect(page.locator('.summary-grid table').first().locator('tr.total')).toContainText(String(all.length - 1));
+  let [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/-findings-outstanding\.csv$/);
+  let rows = (await import('node:fs')).readFileSync((await dl.path())!, 'utf8').trim().split('\r\n');
+  expect(rows).toHaveLength(all.length); // header + outstanding rows
+  expect(rows.slice(1).every((r) => /,outstanding,$/.test(r))).toBe(true);
+
+  await page.getByLabel('Items to include').selectOption('completed');
+  await ready();
+  await expect(page.getByTestId('report-finding')).toHaveCount(1);
+  await expect(page.getByTestId('completed-tag')).toContainText('Completed');
+  [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/-findings-completed\.csv$/);
+  rows = (await import('node:fs')).readFileSync((await dl.path())!, 'utf8').trim().split('\r\n');
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toMatch(/^G-001,.*,completed,\d{4}-\d{2}-\d{2}$/);
 });

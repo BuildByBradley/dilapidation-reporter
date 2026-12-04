@@ -6,10 +6,10 @@ import * as repo from '../../data/repo';
 import { NEW_CATEGORY, promptNewCategory } from '../categories/newCategory';
 import { WordingField } from './WordingField';
 import { DefectTicks } from './DefectTicks';
-import { SEVERITIES, type Category, type Finding, type Floor, type Photo, type Severity } from '../../lib/types';
+import { SEVERITIES, shortDate, type Category, type Finding, type Floor, type Photo, type Severity } from '../../lib/types';
 
-type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string; incomplete: boolean; latentDefect: boolean };
-const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId, incomplete: !!f.incomplete, latentDefect: !!f.latentDefect });
+type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string; incomplete: boolean; latentDefect: boolean; completed: boolean };
+const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId, incomplete: !!f.incomplete, latentDefect: !!f.latentDefect, completed: !!f.completed });
 
 export function FindingEditor({ finding, allFindings = [], categories, floors, photos, readOnly, onRelocate, onDeleted, onClose }: {
   finding: Finding; allFindings?: Finding[]; categories: Category[]; floors: Floor[]; photos: Photo[]; readOnly: boolean;
@@ -95,6 +95,10 @@ export function FindingEditor({ finding, allFindings = [], categories, floors, p
           <div className="row"><button disabled={readOnly} onClick={onRelocate}>Relocate pin</button><button disabled={readOnly} onClick={() => repo.clearLocationReview(finding.id).catch((e) => toast('error', String(e)))}>Mark location as reviewed</button></div>
         </div>
       )}
+      <label className={`done-tick${f.completed ? ' on' : ''}`}>
+        <input type="checkbox" checked={f.completed} disabled={readOnly} onChange={(e) => change({ completed: e.target.checked }, true)} />
+        <span><b>Completed</b>{f.completed && finding.completedAt ? <span className="muted"> · marked {shortDate(finding.completedAt)}</span> : <span className="muted"> · tick when this item has been attended to</span>}</span>
+      </label>
       {wording('title', 'Title', 1)}
       <div className="two">
         <label>Category<select value={f.categoryId} disabled={readOnly} onChange={async (e) => {
