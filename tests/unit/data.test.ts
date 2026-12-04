@@ -314,6 +314,35 @@ describe('defect type flags', () => {
   });
 });
 
+describe('completed items', () => {
+  it('ticking Completed records the date, unticking clears it, and reports can cover all, outstanding or completed', async () => {
+    const { p, floors, cats } = await seeded();
+    const a = await repo.createFinding({ floorId: floors[0].id, u: 0.5, v: 0.5, categoryId: cats[0].id, title: 'Door closer' });
+    const b = await repo.createFinding({ floorId: floors[0].id, u: 0.4, v: 0.4, categoryId: cats[0].id, title: 'Striker' });
+    await repo.updateFinding(a.id, { completed: true });
+    const done = (await db.findings.get(a.id))!;
+    expect(done.completed).toBe(true);
+    expect(done.completedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // editing something else keeps the original completion date
+    await repo.updateFinding(a.id, { completed: true, title: 'Door closer fitted' });
+    expect((await db.findings.get(a.id))!.completedAt).toBe(done.completedAt);
+    const bundle = await repo.loadBundle(p.id);
+    const titles = (s: 'all' | 'outstanding' | 'completed') => buildReportModel(bundle, s).floors.flatMap((f) => f.findings.map((x) => x.title));
+    expect(titles('all')).toEqual(['Door closer fitted', 'Striker']);
+    expect(titles('outstanding')).toEqual(['Striker']);
+    expect(titles('completed')).toEqual(['Door closer fitted']);
+    expect(buildReportModel(bundle, 'outstanding').total).toBe(1);
+    const csv = buildCsv(buildReportModel(bundle)).split('\r\n');
+    expect(csv[0].endsWith(',status,completed date')).toBe(true);
+    expect(csv.find((l) => l.includes('Door closer fitted'))).toMatch(new RegExp(`,completed,${done.completedAt!.slice(0, 10)}$`));
+    expect(csv.find((l) => l.includes('Striker'))).toMatch(/,outstanding,$/);
+    await repo.updateFinding(a.id, { completed: false });
+    const undone = (await db.findings.get(a.id))!;
+    expect([undone.completed, undone.completedAt]).toEqual([false, undefined]);
+    void b;
+  });
+});
+
 describe('save status (A15)', () => {
   it('never reports Saved after a failed write and can retry', async () => {
     const p = await repo.createProject();

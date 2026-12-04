@@ -47,7 +47,16 @@ export type Finding = {
   titleLinkId?: string;
   /** Defect type flags, independent of severity (either, both or neither). */
   incomplete?: boolean; latentDefect?: boolean;
+  /** Marked off as completed (rectified), and when. Absent/false: outstanding. */
+  completed?: boolean; completedAt?: string;
 };
+/** Which findings a report or export covers. */
+export type ReportScope = 'all' | 'outstanding' | 'completed';
+export const REPORT_SCOPES: { value: ReportScope; label: string }[] = [
+  { value: 'all', label: 'All items' }, { value: 'outstanding', label: 'Outstanding only' }, { value: 'completed', label: 'Completed only' },
+];
+/** A date as 4 Dec 2026 (ISO input). */
+export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 /** Defect type flags a finding can carry, in display order. */
 export const DEFECT_FLAGS = [
   { key: 'incomplete', label: 'Incomplete' },

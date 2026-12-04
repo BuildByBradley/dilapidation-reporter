@@ -199,6 +199,8 @@ fieldset.warn { border: 1px solid var(--warn-line); background: var(--warn); bor
 /* defect type tags (Incomplete / Latent defect): a second row of the header, under the category and floor */
 .report .f-head.has-tags .f-ref, .report .f-head.has-tags .f-title { grid-row: span 2; }
 .report .f-tags { grid-column: 3; margin-top: 1.5mm; }
+.report .lbl.done { border-color: #2e7d4f; color: #1f6b3e; } .report .lbl.done b { color: #1f6b3e; }
+.report-scope select { margin-left: 6px; min-height: 34px; }
 .report .lbl.defect { border-color: var(--r-ink); border-left-width: 1.2mm; text-transform: uppercase; letter-spacing: .05em; font-size: 7.8pt; }
 .report .sw { width: 3mm; height: 3mm; border: 1px solid rgba(0, 0, 0, .35); flex: none; }
 .report .sev svg { width: 3.2mm; height: 3.2mm; flex: none; display: block; }
@@ -448,3 +450,8 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .defect-ticks legend { float: left; margin-right: 6px; font-weight: 600; font-size: .9rem; padding: 0; }
 .defect-ticks label.inline { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; }
 .defect-ticks input { width: 18px; height: 18px; margin: 0; }
+/* completed (marked off) findings */
+.done-tick { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.done-tick input { width: 20px; height: 20px; margin: 0; flex: none; }
+.done-tick.on { border-color: #2e7d4f; background: #eef8f1; }
+.done-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: .75rem; font-weight: 600; color: #1f6b3e; background: #e3f4e8; border: 1px solid #b9e0c6; vertical-align: 1px; }

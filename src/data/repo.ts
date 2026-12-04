@@ -455,7 +455,7 @@ export async function createFinding(input: NewFinding): Promise<Finding> {
     return finding;
   }));
 }
-export type FindingPatch = Partial<Pick<Finding, 'title' | 'description' | 'locationNotes' | 'severity' | 'categoryId' | 'floorId' | 'incomplete' | 'latentDefect'>>;
+export type FindingPatch = Partial<Pick<Finding, 'title' | 'description' | 'locationNotes' | 'severity' | 'categoryId' | 'floorId' | 'incomplete' | 'latentDefect' | 'completed'>>;
 export async function updateFinding(id: string, patch: FindingPatch): Promise<void> {
   return tracked(() => db.transaction('rw', [db.findings, db.categories, db.projects], async () => {
     const f = await db.findings.get(id);
@@ -466,7 +466,9 @@ export async function updateFinding(id: string, patch: FindingPatch): Promise<vo
       if (!c || c.archived) throw new RepoError('That category is not available');
     }
     const t = nowIso();
-    await db.findings.update(id, { ...patch, updatedAt: t });
+    // ticking "Completed" records when; unticking clears it
+    const done = patch.completed === undefined ? {} : patch.completed ? { completedAt: f.completed ? f.completedAt ?? t : t } : { completedAt: undefined };
+    await db.findings.update(id, { ...patch, ...done, updatedAt: t });
     // linked wording: a new title / description goes to every finding that shares it
     for (const field of ['title', 'description'] as const) {
       const linkId = linkOf(f, field), text = patch[field];
