@@ -343,6 +343,16 @@ describe('completed items', () => {
   });
 });
 
+describe('renaming a project', () => {
+  it('trims the name and never leaves a project nameless', async () => {
+    const p = await repo.createProject({ name: 'South Building' });
+    await repo.updateProject(p.id, { name: '  South Building (doors)  ' });
+    expect((await repo.getProject(p.id))?.name).toBe('South Building (doors)');
+    await repo.updateProject(p.id, { name: '   ', client: 'Client X' });
+    expect(await repo.getProject(p.id)).toMatchObject({ name: 'South Building (doors)', client: 'Client X' });
+  });
+});
+
 describe('save status (A15)', () => {
   it('never reports Saved after a failed write and can retry', async () => {
     const p = await repo.createProject();

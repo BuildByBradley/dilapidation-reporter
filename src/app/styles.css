@@ -455,3 +455,8 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .done-tick input { width: 20px; height: 20px; margin: 0; flex: none; }
 .done-tick.on { border-color: #2e7d4f; background: #eef8f1; }
 .done-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: .75rem; font-weight: 600; color: #1f6b3e; background: #e3f4e8; border: 1px solid #b9e0c6; vertical-align: 1px; }
+/* project name in the top bar: click to rename */
+.name-edit { all: unset; cursor: text; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
+.name-edit:hover, .name-edit:focus-visible { background: #eef3fb; outline: 1px solid var(--line); }
+.name-edit .pencil { font-size: .8em; color: var(--muted); opacity: 0; } .name-edit:hover .pencil, .name-edit:focus-visible .pencil { opacity: 1; }
+.name-form { min-width: 0; flex: 0 1 26em; } .name-input { width: 100%; font: inherit; font-size: 1.1rem; font-weight: 700; padding: 4px 8px; }

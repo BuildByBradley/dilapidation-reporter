@@ -63,10 +63,19 @@ export function hashRow(v: unknown): string {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ':' + s.length;
 }
+/**
+ * What sync compares to decide whether a row changed. A project's updatedAt is bumped by every edit to anything in
+ * it ("last saved"), so it is left out: otherwise a device with any unsynced edit would treat the project row as its
+ * own change and send back a stale name, client or summary over a rename made on another device.
+ */
+export function contentHash(kind: string, row: unknown): string {
+  return kind === 'projects' && row && typeof row === 'object' ? hashRow({ ...(row as Record<string, unknown>), updatedAt: undefined }) : hashRow(row);
+}
 
 const key = (kind: string, id: string) => `${kind}:${id}`;
 const BLOB = 'blobs';
 const CURSOR = 'cursor';
+const PROJECT_HASH_V2 = 'project-hash-v2';
 const MISSING = 'missingBlobs';
 const LAST_SYNC = 'lastSync';
 /** Set once this device has downloaded the account at least once (cleared with the device on sign-out). */
@@ -143,6 +152,7 @@ export class SyncEngine {
 
   /** Automatic mode: download what changed elsewhere, upload local changes, then follow live updates. */
   async start(): Promise<void> {
+    await this.migrateProjectHashes();
     this.db.changeListeners.add(this.onChange);
     this.lastSync = (await this.db.meta.get(LAST_SYNC))?.value;
     if (!this.auto) {
@@ -156,6 +166,18 @@ export class SyncEngine {
     await this.push();
     if (this.stopped) return;
     this.followLive();
+  }
+
+  /** One-off: projects synced under the old hash (updatedAt included) keep their in-sync status under the new one. */
+  private async migrateProjectHashes() {
+    if (await this.db.meta.get(PROJECT_HASH_V2)) return;
+    await this.db.transaction('rw', [this.db.sync, this.db.projects, this.db.meta], async () => {
+      for (const st of await this.db.sync.where('kind').equals('projects').toArray()) {
+        const local = await this.db.projects.get(st.id);
+        if (local && st.hash === hashRow(local)) await this.db.sync.put({ ...st, hash: contentHash('projects', local) });
+      }
+      await this.db.meta.put({ key: PROJECT_HASH_V2, value: '1' });
+    });
   }
 
   private followLive() {
@@ -267,7 +289,7 @@ export class SyncEngine {
     const [local, st] = await Promise.all([table.get(r.id), this.db.sync.get(k)]);
     // our own echo — unless this device no longer has it at all (a full re-read after a refused deletion)
     if (r.device === this.device && (local || st || r.deleted)) return;
-    if (local && st && hashRow(local) !== st.hash) return; // unsynced local edit wins; it is uploaded next
+    if (local && st && contentHash(r.kind, local) !== st.hash) return; // unsynced local edit wins; it is uploaded next
     if (!local && st && !r.deleted) return; // deleted here but not yet uploaded: the deletion wins
     if (r.deleted) {
       if (local) {
@@ -278,8 +300,8 @@ export class SyncEngine {
       return;
     }
     if (!r.data) return;
-    const h = hashRow(r.data);
-    if (!(local && hashRow(local) === h)) {
+    const h = contentHash(r.kind, r.data);
+    if (!(local && contentHash(r.kind, local) === h)) {
       if (r.kind === 'assets') await this.fetchBlobs(r.data as Asset);
       if (r.kind === 'floors' && (r.data as Floor).planAssetId) await this.ensureAsset((r.data as Floor).planAssetId!);
       if (r.kind === 'photos') { await this.ensureAsset((r.data as Photo).assetId); await this.ensureRecord('findings', (r.data as Photo).findingId); }
@@ -420,7 +442,7 @@ export class SyncEngine {
       for (const obj of snap.rows[ki] as ({ id: string; projectId?: string } & Record<string, unknown>)[]) {
         const k = key(kind, obj.id);
         seen.add(k);
-        const h = hashRow(obj);
+        const h = contentHash(kind, obj);
         if (state.get(k)?.hash === h) continue;
         const projectId = kind === 'projects' ? obj.id : String(obj.projectId ?? '');
         rows.push({ row: { kind, id: obj.id, project_id: projectId, data: obj, deleted: false, device: this.device }, sync: { key: k, kind, id: obj.id, projectId, hash: h } });

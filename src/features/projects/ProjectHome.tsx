@@ -21,11 +21,12 @@ function DetailsDialog({ initial, title, onSave, onClose }: { initial: Details; 
   const [d, setD] = useState(initial);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof Details) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
-  const submit = async () => { setBusy(true); try { await onSave(d); onClose(); } finally { setBusy(false); } };
+  const named = !!d.name.trim() || title === 'New inspection'; // a new one may be left blank ("Untitled inspection")
+  const submit = async () => { if (!named) return; setBusy(true); try { await onSave(d); onClose(); } finally { setBusy(false); } };
   return (
-    <Dialog title={title} onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Save</button></>}>
+    <Dialog title={title} onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !named} onClick={submit}>Save</button></>}>
       <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <label>Project name<input value={d.name} onChange={set('name')} autoFocus /></label>
+        <label>Project name<input value={d.name} onChange={set('name')} autoFocus aria-invalid={!named} />{!named && <span className="error small">A project needs a name.</span>}</label>
         <label className="span2">Report title <span className="muted small">(heading on the report cover — pick one or type your own)</span>
           <input list="report-title-options" value={d.reportTitle} onChange={set('reportTitle')} placeholder={DEFAULT_REPORT_TITLE} />
           <datalist id="report-title-options">{REPORT_TITLE_SUGGESTIONS.map((t) => <option key={t} value={t} />)}</datalist>

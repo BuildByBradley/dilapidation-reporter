@@ -51,6 +51,11 @@ export async function createProject(input: ProjectInput = {}, opts: { isSample?:
 }
 
 export async function updateProject(id: string, patch: ProjectInput): Promise<void> {
+  // a project always has a name: a blank one keeps the current name; surrounding spaces are dropped
+  if (patch.name !== undefined) {
+    const name = patch.name.trim();
+    patch = { ...patch }; if (name) patch.name = name; else delete patch.name;
+  }
   return tracked(async () => {
     const n = await db.projects.update(id, { ...patch, updatedAt: nowIso() });
     if (!n) throw new RepoError('Project not found');

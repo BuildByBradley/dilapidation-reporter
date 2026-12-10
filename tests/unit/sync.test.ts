@@ -356,6 +356,46 @@ describe('phone → PC live sync', () => {
     tab.stop();
   }, 15000);
 
+  it('a rename on one device survives another device syncing its own unsynced edits afterwards', async () => {
+    const pc = device('pc'), tab = device('tab');
+    const { p, floor, cat } = await on(pc.db, async () => {
+      const p = await repo.createProject({ name: 'Old name' });
+      const [floor] = await repo.listFloors(p.id);
+      await repo.setFloorPlan(floor.id, img(9));
+      return { p, floor, cat: (await repo.listCategories(p.id))[0] };
+    });
+    await pc.engine.start(); await tab.engine.start(); await settle(pc.engine, tab.engine);
+    expect((await tab.db.projects.get(p.id))?.name).toBe('Old name');
+    // tablet goes offline and records a finding (this also bumps the project's "last saved" time)
+    tab.engine.stop();
+    const f = await on(tab.db, () => repo.createFinding({ floorId: floor.id, u: 0.5, v: 0.5, categoryId: cat.id, title: 'Offline finding' }));
+    // meanwhile the PC renames the project
+    await on(pc.db, () => repo.updateProject(p.id, { name: 'New name' }));
+    await settle(pc.engine);
+    // tablet comes back and syncs
+    const tab2 = new SyncEngine(tab.db, cloud.remote(), 'tab-again', () => {}, () => cloud.online, 0);
+    await tab2.start(); await settle(tab2, pc.engine);
+    expect(cloud.records.get(`projects:${p.id}`)?.data?.name).toBe('New name');
+    expect((await tab.db.projects.get(p.id))?.name).toBe('New name');
+    expect((await pc.db.projects.get(p.id))?.name).toBe('New name');
+    expect((await pc.db.findings.get(f.id))?.title).toBe('Offline finding');
+    pc.engine.stop(); tab2.stop();
+  });
+
+  it('projects synced before the hash change are not re-sent (one-off migration)', async () => {
+    const pc = device('pc');
+    const p = await on(pc.db, () => repo.createProject({ name: 'Migrated' }));
+    await pc.engine.start(); await settle(pc.engine); pc.engine.stop();
+    // as an older version would have stored it
+    await pc.db.sync.update(`projects:${p.id}`, { hash: hashRow(await pc.db.projects.get(p.id)) });
+    await pc.db.meta.delete('project-hash-v2');
+    const before = cloud.records.get(`projects:${p.id}`)!.updated_at;
+    const again = new SyncEngine(pc.db, cloud.remote(), 'pc-again', () => {}, () => cloud.online, 0);
+    await again.start(); await settle(again);
+    expect(cloud.records.get(`projects:${p.id}`)!.updated_at).toBe(before);
+    again.stop();
+  });
+
   it('a device catching up downloads files several at a time and reports how many are left', async () => {
     const phone = device('phone');
     const p = await on(phone.db, async () => {
