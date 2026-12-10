@@ -189,3 +189,34 @@ test('mark items completed; filter the list; report and CSV for outstanding or c
   expect(rows).toHaveLength(2);
   expect(rows[1]).toMatch(/^G-001,.*,completed,\d{4}-\d{2}-\d{2}$/);
 });
+
+test('rename a project by clicking its name; Esc cancels; a blank name keeps the old one; the details dialog saves on Enter', async ({ page }) => {
+  await openSample(page);
+  const nameBtn = () => page.getByRole('button', { name: /^Rename project / });
+  await nameBtn().click();
+  const box = page.getByRole('textbox', { name: 'Project name' });
+  await box.fill('South Building (doors)');
+  await box.press('Enter');
+  await expect(nameBtn()).toHaveText(/South Building \(doors\)/);
+  await expect.poll(async () => (await dbAll(page, 'projects'))[0].name).toBe('South Building (doors)');
+  await nameBtn().click();
+  await page.getByRole('textbox', { name: 'Project name' }).fill('Should not stick');
+  await page.getByRole('textbox', { name: 'Project name' }).press('Escape');
+  await expect(nameBtn()).toHaveText(/South Building \(doors\)/);
+  await nameBtn().click();
+  await page.getByRole('textbox', { name: 'Project name' }).fill('   ');
+  await page.getByRole('textbox', { name: 'Project name' }).press('Enter');
+  await expect(nameBtn()).toHaveText(/South Building \(doors\)/);
+  // Project details: Enter saves; Save is disabled for a blank name
+  await page.getByRole('button', { name: 'Project ▾' }).click();
+  await page.getByRole('menuitem', { name: 'Project details' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Project details' });
+  await dlg.getByLabel('Project name').fill('');
+  await expect(dlg.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dlg.getByLabel('Project name').fill('South Building – fire doors');
+  await dlg.getByLabel('Project name').press('Enter');
+  await expect(dlg).toBeHidden();
+  await expect(nameBtn()).toHaveText(/South Building – fire doors/);
+  await page.getByRole('button', { name: 'Back to projects' }).click();
+  await expect(page.getByText('South Building – fire doors')).toBeVisible();
+});

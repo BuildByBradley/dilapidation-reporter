@@ -229,7 +229,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   const headerContent = (
     <>
       <button className="link" onClick={leave} aria-label="Back to projects">← Projects</button>
-      <h1 title={project.name}>{project.name}</h1>
+      <ProjectName project={project} readOnly={readOnly} />
       <SaveIndicator />
       <CloudStatus />
       <StorageBar projectId={projectId} />
@@ -376,6 +376,35 @@ export function Workspace({ projectId }: { projectId: string }) {
   );
 }
 
+/** The project's name in the top bar: click (or tap) it to rename in place. Enter or leaving the box saves; Esc cancels. */
+function ProjectName({ project, readOnly }: { project: ProjectT; readOnly: boolean }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = useRef(false);
+  if (draft === null) {
+    return (
+      <h1 title={readOnly ? project.name : `${project.name} — click to rename`}>
+        {readOnly ? project.name : <button className="name-edit" aria-label={`Rename project ${project.name}`} onClick={() => { done.current = false; setDraft(project.name); }}>{project.name}<span className="pencil" aria-hidden="true">✎</span></button>}
+      </h1>
+    );
+  }
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const name = draft.trim();
+    setDraft(null);
+    if (!save || !name || name === project.name) { if (save && !name) toast('info', 'A project needs a name — kept the old one'); return; }
+    repo.updateProject(project.id, { name }).then(() => toast('ok', `Renamed to “${name}”`), (e) => toast('error', e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <form className="name-form" onSubmit={(e) => { e.preventDefault(); finish(true); }}>
+      <input className="name-input" aria-label="Project name" value={draft} autoFocus maxLength={120}
+        onFocus={(e) => e.target.select()} onChange={(e) => setDraft(e.target.value)} onBlur={() => finish(true)}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } }} />
+    </form>
+  );
+}
+
 function ProjectDetails({ project, onClose, readOnly }: { project: ProjectT; onClose: () => void; readOnly: boolean }) {
   const toast = useToast();
   const [d, setD] = useState({ name: project.name, siteName: project.siteName, address: project.address, client: project.client, inspector: project.inspector, inspectionDate: project.inspectionDate, reference: project.reference, notes: project.notes, summary: project.summary ?? '', reportTitle: project.reportTitle ?? '', logo: project.logo ?? '' });
@@ -385,10 +414,14 @@ function ProjectDetails({ project, onClose, readOnly }: { project: ProjectT; onC
     setD({ ...d, summary: text });
   };
   const set = (k: keyof typeof d) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  const save = async () => {
+    if (readOnly || !d.name.trim()) return;
+    try { await repo.updateProject(project.id, d); onClose(); } catch (e) { toast('error', e instanceof Error ? e.message : String(e)); }
+  };
   return (
-    <Dialog title="Project details" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={readOnly} onClick={async () => { try { await repo.updateProject(project.id, d); onClose(); } catch (e) { toast('error', String(e)); } }}>Save</button></>}>
-      <div className="form-grid">
-        <label>Project name<input value={d.name} onChange={set('name')} /></label>
+    <Dialog title="Project details" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={readOnly || !d.name.trim()} onClick={() => void save()}>Save</button></>}>
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label>Project name<input value={d.name} onChange={set('name')} aria-invalid={!d.name.trim()} />{!d.name.trim() && <span className="error small">A project needs a name.</span>}</label>
         <label className="span2">Report title <span className="muted small">(heading on the report cover — pick one or type your own)</span>
           <input list="report-title-options" value={d.reportTitle} onChange={set('reportTitle')} placeholder={DEFAULT_REPORT_TITLE} />
           <datalist id="report-title-options">{REPORT_TITLE_SUGGESTIONS.map((t) => <option key={t} value={t} />)}</datalist>
@@ -405,7 +438,8 @@ function ProjectDetails({ project, onClose, readOnly }: { project: ProjectT; onC
           <textarea rows={7} value={d.summary} onChange={set('summary')} placeholder="Overall condition, the main issues and what needs attention. Use “Draft from findings” for a first version." />
         </label>
         <div className="span2 row"><button type="button" disabled={readOnly} onClick={() => void draft().catch((e) => toast('error', String(e)))}>Draft from findings</button><span className="small muted">Builds a neutral first draft from the recorded findings; edit it before issuing.</span></div>
-      </div>
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
     </Dialog>
   );
 }
