@@ -11,7 +11,9 @@ import { SEVERITIES, shortDate, type Category, type Finding, type Floor, type Ph
 type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string; incomplete: boolean; latentDefect: boolean; completed: boolean };
 const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId, incomplete: !!f.incomplete, latentDefect: !!f.latentDefect, completed: !!f.completed });
 
-export function FindingEditor({ finding, allFindings = [], categories, floors, photos, readOnly, onRelocate, onDeleted, onClose }: {
+export function FindingEditor({ finding, allFindings = [], categories, floors, photos, readOnly, onRelocate, onDeleted, onClose, nav }: {
+  /** Previous / next finding in the findings list, and where this one is in it. */
+  nav?: { position: number; total: number; prev?: () => void; next?: () => void };
   finding: Finding; allFindings?: Finding[]; categories: Category[]; floors: Floor[]; photos: Photo[]; readOnly: boolean;
   onRelocate(): void; onDeleted(): void; onClose(): void;
 }) {
@@ -87,6 +89,13 @@ export function FindingEditor({ finding, allFindings = [], categories, floors, p
       <header className="editor-head">
         <h2>{finding.reference}</h2><span className="muted small">{floor?.name}</span>
         <span className="spacer" />
+        {nav && nav.total > 1 && (
+          <span className="finding-nav" role="group" aria-label="Step through findings">
+            <button className="icon-btn" aria-label="Previous finding" title="Previous finding in the list" disabled={!nav.prev} onClick={() => { void save(); nav.prev?.(); }}>‹</button>
+            <span className="small muted" data-testid="finding-position">{nav.position} / {nav.total}</span>
+            <button className="icon-btn" aria-label="Next finding" title="Next finding in the list" disabled={!nav.next} onClick={() => { void save(); nav.next?.(); }}>›</button>
+          </span>
+        )}
         <button className="icon-btn" aria-label="Close finding editor" onClick={() => { void save(); onClose(); }}>×</button>
       </header>
       {finding.locationNeedsReview && (
