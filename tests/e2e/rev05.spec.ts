@@ -248,3 +248,24 @@ test('‹ › in the finding panel step through the findings list in its order, 
   await expect(editor.getByRole('heading', { level: 2 })).toHaveText('L1-002');
   await expect(editor.getByRole('button', { name: 'Next finding' })).toBeDisabled();
 });
+
+test('‹ › keep the finding panel at the top: the next finding is shown from its heading, not scrolled down to the list', async ({ page }) => {
+  await openSample(page);
+  await page.getByTestId('finding-row').first().click();
+  const panel = page.locator('.ws-right-scroll');
+  const editor = page.getByTestId('finding-editor');
+  const heading = editor.getByRole('heading', { level: 2 });
+  const before = await heading.textContent();
+  // stepping from the top stays at the top
+  await editor.getByRole('button', { name: 'Next finding' }).click();
+  await expect(heading).not.toHaveText(before!);
+  await page.waitForTimeout(300);
+  expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
+  // even when scrolled down to the photos first
+  await panel.evaluate((el) => el.scrollTo({ top: 400 }));
+  await editor.getByRole('button', { name: 'Next finding' }).isVisible();
+  await page.evaluate(() => (document.querySelector('[aria-label="Next finding"]') as HTMLButtonElement).click());
+  await page.waitForTimeout(300);
+  expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(heading).toBeInViewport();
+});

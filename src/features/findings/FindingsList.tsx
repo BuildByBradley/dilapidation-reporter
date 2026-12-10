@@ -16,11 +16,6 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
 
   const shownKey = shown.map((f) => f.id).join(',');
   useEffect(() => { onShown?.(shownKey ? shownKey.split(',') : []); }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // keep the selected finding in view as ‹ › step through the list
-  useEffect(() => {
-    if (!selectedId) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-finding-id="${selectedId}"]`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedId]);
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

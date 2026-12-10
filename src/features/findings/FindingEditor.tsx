@@ -11,6 +11,9 @@ import { SEVERITIES, shortDate, type Category, type Finding, type Floor, type Ph
 type Fields = { title: string; description: string; locationNotes: string; severity: Severity; categoryId: string; incomplete: boolean; latentDefect: boolean; completed: boolean };
 const pick = (f: Finding): Fields => ({ title: f.title, description: f.description, locationNotes: f.locationNotes, severity: f.severity, categoryId: f.categoryId, incomplete: !!f.incomplete, latentDefect: !!f.latentDefect, completed: !!f.completed });
 
+/** After ‹ ›, show the next finding from its top: scroll the panel (desktop) or sheet (phone) back up. */
+const toTop = () => requestAnimationFrame(() => document.querySelectorAll<HTMLElement>('.ws-right, .ws-right-scroll, .sheet-body').forEach((el) => el.scrollTo({ top: 0 })));
+
 export function FindingEditor({ finding, allFindings = [], categories, floors, photos, readOnly, onRelocate, onDeleted, onClose, nav }: {
   /** Previous / next finding in the findings list, and where this one is in it. */
   nav?: { position: number; total: number; prev?: () => void; next?: () => void };
@@ -91,9 +94,9 @@ export function FindingEditor({ finding, allFindings = [], categories, floors, p
         <span className="spacer" />
         {nav && nav.total > 1 && (
           <span className="finding-nav" role="group" aria-label="Step through findings">
-            <button className="icon-btn" aria-label="Previous finding" title="Previous finding in the list" disabled={!nav.prev} onClick={() => { void save(); nav.prev?.(); }}>‹</button>
+            <button className="icon-btn" aria-label="Previous finding" title="Previous finding in the list" disabled={!nav.prev} onClick={() => { void save(); nav.prev?.(); toTop(); }}>‹</button>
             <span className="small muted" data-testid="finding-position">{nav.position} / {nav.total}</span>
-            <button className="icon-btn" aria-label="Next finding" title="Next finding in the list" disabled={!nav.next} onClick={() => { void save(); nav.next?.(); }}>›</button>
+            <button className="icon-btn" aria-label="Next finding" title="Next finding in the list" disabled={!nav.next} onClick={() => { void save(); nav.next?.(); toTop(); }}>›</button>
           </span>
         )}
         <button className="icon-btn" aria-label="Close finding editor" onClick={() => { void save(); onClose(); }}>×</button>
