@@ -108,6 +108,7 @@ test('A18 replacing a plan with retained pins flags them in the workspace, edito
   await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
   await expect(page.getByTestId('review-warning')).toBeVisible();
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-review-warning')).toContainText('G-001, G-002');
   await expect(page.getByTestId('report-finding').filter({ hasText: 'G-001' })).toContainText('Location needs review');
   await page.getByRole('button', { name: /Back to inspection/ }).click();

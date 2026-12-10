@@ -17,7 +17,7 @@ import { downloadBlob } from '../../lib/imaging';
 import { useLive } from '../../lib/useLive';
 import { RenumberDialog } from '../findings/RenumberDialog';
 import type { Asset, Category, Finding, Floor, InteractionMode, Photo, ViewerMode } from '../../lib/types';
-import { DEFAULT_REPORT_TITLE, REPORT_TITLE_SUGGESTIONS } from '../../lib/types';
+import { DEFAULT_REPORT_TITLE, DEFECT_FLAGS, REPORT_SCOPES, REPORT_TITLE_SUGGESTIONS, type DefectFlag } from '../../lib/types';
 import { InspectorField, LogoField } from '../projects/ProjectFields';
 import { CategoriesDialog } from '../categories/CategoriesDialog';
 import { FindingEditor } from '../findings/FindingEditor';
@@ -25,7 +25,7 @@ import { FindingsList } from '../findings/FindingsList';
 import { PlacementPanel, emptyForm, type NewFindingForm } from '../findings/PlacementPanel';
 import { ImportDialog } from '../imports/ImportDialog';
 import { FloorList } from './FloorList';
-import { buildReportModel, draftSummary } from '../../lib/report';
+import { ALL_FINDINGS, buildReportModel, draftSummary, inReport, parseReportOptions, reportCoverage, reportQuery, type ReportOptions } from '../../lib/report';
 import { ViewerPane } from './ViewerPane';
 import type { Draft } from './engine';
 
@@ -216,7 +216,11 @@ export function Workspace({ projectId }: { projectId: string }) {
   };
 
   const leave = async () => { await flushAll(); go('/'); };
-  const openReport = async () => { await flushAll(); go(`/p/${projectId}/report`); };
+  const [reportAsk, setReportAsk] = useState(false);
+  const openReport = async (o: ReportOptions) => {
+    try { localStorage.setItem(`report-options:${projectId}`, reportQuery(o)); } catch { /* remembered for this visit only */ }
+    await flushAll(); const q = reportQuery(o); go(`/p/${projectId}/report${q ? `?${q}` : ''}`);
+  };
   const backup = async () => {
     try { await flushAll(); downloadBlob(new Blob([new Uint8Array(await createBackup(await repo.loadBundle(projectId)))], { type: 'application/zip' }), `${(project?.name ?? 'project').replace(/[^\w.-]+/g, '_')}-backup.zip`); }
     catch (e) { toast('error', e instanceof Error ? e.message : String(e)); }
@@ -245,7 +249,7 @@ export function Workspace({ projectId }: { projectId: string }) {
       <span className="spacer" />
       <HelpButton />
       <button onClick={() => { setDrawer(null); toggle2D(); }} aria-pressed={viewer.kind === 'floor2d'}>{viewer.kind === 'floor2d' ? '3D view' : '2D view'}</button>
-      <button className="primary" onClick={openReport}>Report</button>
+      <button className="primary" onClick={() => setReportAsk(true)}>Report</button>
       <div className="menu">
         <button aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>Project ▾</button>
         {menuOpen && (
@@ -304,6 +308,7 @@ export function Workspace({ projectId }: { projectId: string }) {
       {showRenumber && <RenumberDialog projectId={projectId} onClose={() => setShowRenumber(false)} />}
       {showShare && <ShareDialog projectId={projectId} projectName={project.name} onClose={() => setShowShare(false)} />}
       {showDetails && <ProjectDetails project={project} onClose={() => setShowDetails(false)} readOnly={readOnly} />}
+      {reportAsk && <ReportChoice projectId={projectId} findings={findings} floors={floors} onCancel={() => setReportAsk(false)} onOpen={(o) => { setReportAsk(false); void openReport(o); }} />}
       {discard && (
         <Confirm title="Discard the pin you are placing?" confirmLabel="Discard" danger onCancel={() => setDiscard(null)} onConfirm={() => { const d = discard; setDiscard(null); d(); }}>
           <p>You have drafted finding details that have not been saved. Discarding removes them.</p>
@@ -382,6 +387,37 @@ export function Workspace({ projectId }: { projectId: string }) {
       {srLive}
       {dialogs}
     </div>
+  );
+}
+
+/** Asked when opening the report: which defect types (Incomplete, Latent defect, either or both) and which status. */
+function ReportChoice({ projectId, findings, floors, onOpen, onCancel }: { projectId: string; findings: Finding[]; floors: Floor[]; onOpen(o: ReportOptions): void; onCancel(): void }) {
+  const [o, setO] = useState<ReportOptions>(() => { try { return parseReportOptions(localStorage.getItem(`report-options:${projectId}`) ?? ''); } catch { return ALL_FINDINGS; } });
+  const inReportFloors = new Set(floors.filter((f) => !f.excludeFromReport).map((f) => f.id));
+  const pool = findings.filter((f) => inReportFloors.has(f.floorId));
+  const count = pool.filter((f) => inReport(f, o)).length;
+  const toggle = (k: DefectFlag, on: boolean) => setO({ ...o, types: DEFECT_FLAGS.map((d) => d.key).filter((x) => (x === k ? on : o.types.includes(x))) });
+  return (
+    <Dialog title="Which report?" onClose={onCancel} footer={<><button onClick={onCancel}>Cancel</button><button className="primary" onClick={() => onOpen(o)}>Open report</button></>}>
+      <form className="report-choice" onSubmit={(e) => { e.preventDefault(); onOpen(o); }}>
+        <fieldset>
+          <legend>Defect type</legend>
+          {DEFECT_FLAGS.map((d) => {
+            const n = pool.filter((f) => f[d.key] && inReport(f, { ...o, types: [] })).length;
+            return <label key={d.key} className="inline"><input type="checkbox" checked={o.types.includes(d.key)} onChange={(e) => toggle(d.key, e.target.checked)} /> {d.label} report <span className="muted small">({n})</span></label>;
+          })}
+          <p className="small muted">Tick one or both. Leave both unticked for a report of all findings.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Status</legend>
+          {REPORT_SCOPES.map((s) => (
+            <label key={s.value} className="inline"><input type="radio" name="report-scope" checked={o.scope === s.value} onChange={() => setO({ ...o, scope: s.value })} /> {s.label}</label>
+          ))}
+        </fieldset>
+        <p data-testid="report-choice-count"><strong>{count}</strong> finding{count === 1 ? '' : 's'} will be in the report{o.types.length || o.scope !== 'all' ? ` (${[reportCoverage(o).heading, reportCoverage(o).scope].filter(Boolean).join(', ').toLowerCase()})` : ''}.</p>
+        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+      </form>
+    </Dialog>
   );
 }
 
