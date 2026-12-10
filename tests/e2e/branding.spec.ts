@@ -48,6 +48,7 @@ async function setCreator(page: Page, email: string) {
 }
 async function openReport(page: Page) {
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await page.waitForURL(/report$/);
   await expect(page.getByTestId('report-title')).toBeVisible();
 }

@@ -33,6 +33,7 @@ test('A19 full report ignores workspace filters and matches stored data; escapes
   await page.getByLabel('Filter by severity').selectOption('major');
   await expect(page.getByTestId('finding-row')).toHaveCount(2);
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await page.waitForURL(/report$/);
   await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
   const findings = await dbAll(page, 'findings'), photos = await dbAll(page, 'photos');
@@ -67,6 +68,7 @@ test('a floor unticked from the report is left out of it, findings and all', asy
   await expect(page.getByTestId('floor-slot').nth(1)).toContainText('not in report');
   await expect.poll(async () => (await dbAll(page, 'floors')).find((f) => f.id === l1.id)?.excludeFromReport).toBe(true);
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
   await expect(page.getByTestId('report-finding')).toHaveCount(findings.length - onL1.length);
   await expect(page.locator('.plan-img')).toHaveCount(4);
@@ -82,6 +84,7 @@ test('empty floor without a plan is reported as not imported, never as inspected
   await page.getByLabel('Project name').fill('Empty report');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 30_000 });
   await expect(page.getByText(/Floor plan not imported/)).toHaveCount(5);
   await expect(page.getByText('No findings recorded.').first()).toBeVisible();
@@ -95,6 +98,7 @@ test('A20 printing a long report: legible pages, no clipped content, workspace c
   await page.reload();
   await page.waitForFunction(() => (window as any).__inspector?.engine.debugState().visible.length === 5);
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 180_000 });
   const total = (await dbAll(page, 'findings')).length;
   expect(total).toBe(48);
@@ -131,6 +135,7 @@ test('A20 printing a long report: legible pages, no clipped content, workspace c
 test('the report title can be changed in the project details (e.g. a works completion list)', async ({ page }) => {
   await newProject(page, 'Title test');
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-title')).toHaveText('Conditioning Report'); // default
   await expect(page.getByTestId('report-logo')).toHaveCount(0); // not signed in with a paragon.co.za address, no project logo
   await page.goto('/#/');
@@ -140,6 +145,7 @@ test('the report title can be changed in the project details (e.g. a works compl
   expect((await dbAll(page, 'projects'))[0].reportTitle).toBe('Works Completion List');
   await page.getByRole('link', { name: 'Title test' }).click();
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-title')).toHaveText('Works Completion List');
 });
 

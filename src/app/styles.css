@@ -465,3 +465,9 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .finding-nav .icon-btn { width: 40px; height: 36px; font-size: 1.5rem; line-height: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .finding-nav .icon-btn:disabled { opacity: .35; }
 .finding-nav [data-testid="finding-position"] { min-width: 3.5em; text-align: center; }
+.report-types { display: inline-flex; gap: 12px; align-items: center; } .report-types input { width: 16px; height: 16px; margin: 0 4px 0 0; }
+.report .cover-coverage { margin: 2mm 0 4mm; font: 700 15pt/1.2 var(--r-head); text-transform: uppercase; letter-spacing: .04em; color: var(--r-ink); border-left: 1.6mm solid var(--r-ink); padding-left: 3mm; }
+.report-choice fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.report-choice legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
+.report-choice label.inline { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.report-choice input { width: 18px; height: 18px; margin: 0; }

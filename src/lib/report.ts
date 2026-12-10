@@ -1,6 +1,6 @@
 import { referenceNumber } from './ids';
 import { csvRow } from './csv';
-import { defectLabels, severityLabel, SEVERITIES, type ReportScope, type Severity } from './types';
+import { DEFECT_FLAGS, defectLabels, severityLabel, SEVERITIES, type DefectFlag, type ReportScope, type Severity } from './types';
 import type { ProjectBundle } from '../data/repo';
 
 export type ReportFloor = {
@@ -24,8 +24,39 @@ export type ReportModel = {
 };
 
 /** Derives the report entirely from stored data — independent of workspace filters and camera. */
-export function buildReportModel(b: ProjectBundle, scope: ReportScope = 'all'): ReportModel {
-  const inScope = (x: { completed?: boolean }) => scope === 'all' || (scope === 'completed') === !!x.completed;
+/** Which findings a report covers: their status, and (if any are ticked) the defect types they must have. */
+export type ReportOptions = { scope: ReportScope; types: DefectFlag[] };
+export const ALL_FINDINGS: ReportOptions = { scope: 'all', types: [] };
+/** Read / write the options as the report address's query, e.g. "types=incomplete,latentDefect&items=outstanding". */
+export function parseReportOptions(query: string): ReportOptions {
+  const q = new URLSearchParams(query);
+  const items = q.get('items');
+  const scope: ReportScope = items === 'outstanding' || items === 'completed' ? items : 'all';
+  const types = DEFECT_FLAGS.map((d) => d.key).filter((k) => (q.get('types') ?? '').split(',').includes(k));
+  return { scope, types };
+}
+export function reportQuery(o: ReportOptions): string {
+  const q = new URLSearchParams();
+  if (o.types.length) q.set('types', o.types.join(','));
+  if (o.scope !== 'all') q.set('items', o.scope);
+  return q.toString().replace(/%2C/g, ',');
+}
+/** Does a finding belong in a report with these options? */
+export function inReport(x: { completed?: boolean } & Partial<Record<DefectFlag, boolean>>, o: ReportOptions): boolean {
+  return (o.scope === 'all' || (o.scope === 'completed') === !!x.completed) && (!o.types.length || o.types.some((t) => x[t]));
+}
+/** "Incomplete items and latent defects · outstanding only": what the report covers, for its cover and file names. */
+export function reportCoverage(o: ReportOptions): { heading: string | null; scope: string | null; slug: string } {
+  const names = o.types.map((t) => (t === 'incomplete' ? 'Incomplete items' : 'Latent defects'));
+  const heading = names.length ? names.join(' and ').replace('and Latent', 'and latent') : null;
+  const scope = o.scope === 'outstanding' ? 'Outstanding items only' : o.scope === 'completed' ? 'Completed items only' : null;
+  const slug = [...o.types.map((t) => (t === 'incomplete' ? 'incomplete' : 'latent-defects')), ...(o.scope === 'all' ? [] : [o.scope])].join('-');
+  return { heading, scope, slug };
+}
+
+export function buildReportModel(b: ProjectBundle, options: ReportScope | ReportOptions = 'all'): ReportModel {
+  const o: ReportOptions = typeof options === 'string' ? { scope: options, types: [] } : options;
+  const inScope = (x: Parameters<typeof inReport>[0]) => inReport(x, o);
   const cats = new Map(b.categories.map((c) => [c.id, c]));
   // Floors ticked out of the report leave no trace in it: no plan page, findings, counts or CSV rows.
   const floors = b.floors.filter((f) => !f.excludeFromReport).sort((a, c) => a.order - c.order);

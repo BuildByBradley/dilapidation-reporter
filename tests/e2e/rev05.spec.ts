@@ -101,6 +101,7 @@ test('defect type: tick Incomplete / Latent defect (either or both) and they sho
   await editor.getByRole('checkbox', { name: 'Incomplete' }).uncheck();
   await editor.getByRole('checkbox', { name: 'Incomplete' }).check();
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
   const block = (ref: string) => page.getByTestId('report-finding').filter({ has: page.locator('.f-ref', { hasText: ref }) });
   await expect(block('G-001').getByTestId('defect-tags')).toHaveText(/Incomplete\s*Latent defect/);
@@ -161,6 +162,8 @@ test('mark items completed; filter the list; report and CSV for outstanding or c
   await page.getByLabel('Filter by status').selectOption('');
 
   await page.getByRole('button', { name: 'Report', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Open report' }).click();
   const ready = () => expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
   await ready();
   await expect(page.getByTestId('report-finding')).toHaveCount(all.length);
@@ -268,4 +271,56 @@ test('‹ › keep the finding panel at the top: the next finding is shown from 
   await page.waitForTimeout(300);
   expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(heading).toBeInViewport();
+});
+
+test('Report asks which report: Incomplete, Latent defect, either or both, plus status; report, cover and CSV follow', async ({ page }) => {
+  await openSample(page);
+  const all = await dbAll(page, 'findings');
+  const editor = page.getByTestId('finding-editor');
+  const mark = async (ref: string, labels: string[]) => {
+    await page.getByTestId('finding-row').filter({ hasText: ref }).click();
+    for (const l of labels) await editor.getByRole('checkbox', { name: l }).check();
+  };
+  await mark('G-001', ['Incomplete']);
+  await mark('G-002', ['Latent defect']);
+  await mark('L1-001', ['Incomplete', 'Latent defect']);
+  await editor.getByRole('checkbox', { name: /Completed/ }).check(); // L1-001 is also completed
+  await expect.poll(async () => (await byRef(page, 'L1-001'))?.completed).toBe(true);
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: 'Which report?' });
+  await expect(dlg.getByTestId('report-choice-count')).toContainText(`${all.length} findings`);
+  await dlg.getByRole('checkbox', { name: /Incomplete report/ }).check();
+  await expect(dlg.getByTestId('report-choice-count')).toContainText('2 findings');
+  await dlg.getByRole('button', { name: 'Open report' }).click();
+  await expect(page).toHaveURL(/\/report\?types=incomplete$/);
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await expect(page.getByTestId('report-finding')).toHaveCount(2);
+  await expect(page.getByTestId('report-coverage')).toHaveText('Incomplete items');
+  let [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/-findings-incomplete\.csv$/);
+
+  // both ticked: anything incomplete or latent; change it on the report page itself
+  await page.getByRole('group', { name: 'Defect types to include' }).getByRole('checkbox', { name: 'Latent defect' }).check();
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await expect(page.getByTestId('report-finding')).toHaveCount(3);
+  await expect(page.getByTestId('report-coverage')).toHaveText('Incomplete items and latent defects');
+  await expect(page).toHaveURL(/types=incomplete,latentDefect/);
+  // outstanding only: the completed L1-001 drops out
+  await page.getByLabel('Items to include').selectOption('outstanding');
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await expect(page.getByTestId('report-finding')).toHaveCount(2);
+  await expect(page.getByTestId('report-scope')).toContainText('Incomplete items and latent defects · Outstanding items only');
+  [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export findings CSV' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/-findings-incomplete-latent-defects-outstanding\.csv$/);
+  const rows = (await import('node:fs')).readFileSync((await dl.path())!, 'utf8').trim().split('\r\n');
+  expect(rows.slice(1).map((r) => r.split(',')[0]).sort()).toEqual(['G-001', 'G-002']);
+  // a refresh keeps the same report
+  await page.reload();
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await expect(page.getByTestId('report-finding')).toHaveCount(2);
+  // and the window remembers the last choice
+  await page.getByRole('button', { name: /Back to inspection/ }).click();
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Which report?' }).getByRole('checkbox', { name: /Latent defect report/ })).toBeChecked();
 });

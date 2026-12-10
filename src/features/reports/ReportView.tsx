@@ -5,9 +5,9 @@ import { flushAll } from '../../data/flush';
 import * as repo from '../../data/repo';
 import { downloadBlob, inHostFrame } from '../../lib/imaging';
 import { DETAIL_SPAN, KEY_PLAN_SPAN, insetBlob, planSnapshotBlob } from '../../lib/planSnapshot';
-import { buildCsv, buildReportModel, draftSummary, type ReportFinding, type ReportModel } from '../../lib/report';
+import { ALL_FINDINGS, buildCsv, buildReportModel, draftSummary, reportCoverage, reportQuery, type ReportFinding, type ReportModel, type ReportOptions } from '../../lib/report';
 import type { Asset, Project } from '../../lib/types';
-import { REPORT_SCOPES, reportTitleOf, shortDate, type ReportScope } from '../../lib/types';
+import { DEFECT_FLAGS, REPORT_SCOPES, reportTitleOf, shortDate, type ReportScope } from '../../lib/types';
 import { SaveIndicator } from '../../components/SaveIndicator';
 import paragonLogo from '../../assets/paragon-logo.png';
 import { isPracticeEmail, listMembers, useProfile, useProjectRole } from '../../sync/cloud';
@@ -126,7 +126,7 @@ function ReportImage({ id, load, alt, className, track }: { id: string; load: ()
   return <img className={className} src={url} alt={alt} decoding="sync" onLoad={() => track(true, id)} onError={() => track(false, id)} />;
 }
 
-export function ReportView({ projectId }: { projectId: string }) {
+export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: string; initial?: ReportOptions }) {
   const [bundle, setBundle] = useState<repo.ProjectBundle | null>(null);
   const creator = useCreatorEmail(projectId, bundle?.project.createdBy);
   const [error, setError] = useState<string | null>(null);
@@ -137,10 +137,15 @@ export function ReportView({ projectId }: { projectId: string }) {
   const [fontsReady, setFontsReady] = useState(false);
   const seen = useRef(new Set<string>());
   // which findings the report and CSV cover; changing it re-renders the report from scratch
-  const [scope, setScopeState] = useState<ReportScope>('all');
-  const setScope = (s: ReportScope) => {
-    seen.current.clear(); setStatus({ loaded: 0, total: 0, failed: [] }); setSnaps({}); setInsets({}); setDetails({}); setScopeState(s);
+  const [opts, setOptsState] = useState<ReportOptions>(initial);
+  const setOpts = (o: ReportOptions) => {
+    seen.current.clear(); setStatus({ loaded: 0, total: 0, failed: [] }); setSnaps({}); setInsets({}); setDetails({}); setOptsState(o);
+    // keep the address in step (refresh / bookmark give the same report) without leaving the page
+    const q = reportQuery(o);
+    try { history.replaceState(null, '', `#/p/${projectId}/report${q ? `?${q}` : ''}`); localStorage.setItem(`report-options:${projectId}`, q); } catch { /* not essential */ }
   };
+  const optsKey = reportQuery(opts) || 'all';
+  const coverage = reportCoverage(opts);
 
   useEffect(() => {
     (async () => {
@@ -150,7 +155,7 @@ export function ReportView({ projectId }: { projectId: string }) {
     if (document.fonts?.ready) void document.fonts.ready.then(() => setFontsReady(true)); else setFontsReady(true);
   }, [projectId]);
 
-  const model: ReportModel | null = useMemo(() => (bundle ? buildReportModel(bundle, scope) : null), [bundle, scope]);
+  const model: ReportModel | null = useMemo(() => (bundle ? buildReportModel(bundle, opts) : null), [bundle, opts]);
   const assets = useMemo(() => new Map<string, Asset>((bundle?.assets ?? []).map((a) => [a.id, a])), [bundle]);
 
   // plan snapshots + insets are generated from stored coordinates only
@@ -211,19 +216,26 @@ export function ReportView({ projectId }: { projectId: string }) {
         <span className="small" role="status" data-testid="report-status">
           {status.failed.length ? `Report incomplete: ${status.failed.length} item(s) failed to render` : complete ? 'Ready to print' : `Preparing images (${Math.min(status.loaded, total)}/${total})…`}
         </span>
+        <span className="report-types small" role="group" aria-label="Defect types to include">
+          {DEFECT_FLAGS.map((d) => (
+            <label key={d.key} className="inline"><input type="checkbox" checked={opts.types.includes(d.key)}
+              onChange={(e) => setOpts({ ...opts, types: DEFECT_FLAGS.map((x) => x.key).filter((k) => (k === d.key ? e.target.checked : opts.types.includes(k))) })} /> {d.label}</label>
+          ))}
+        </span>
         <label className="inline small report-scope">Include
-          <select aria-label="Items to include" value={scope} onChange={(e) => setScope(e.target.value as ReportScope)}>
+          <select aria-label="Items to include" value={opts.scope} onChange={(e) => setOpts({ ...opts, scope: e.target.value as ReportScope })}>
             {REPORT_SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
         </label>
-        <button onClick={() => downloadBlob(new Blob([buildCsv(model)], { type: 'text/csv;charset=utf-8' }), `${p.name.replace(/[^\w.-]+/g, '_')}-findings${scope === 'all' ? '' : `-${scope}`}.csv`)}>Export findings CSV</button>
+        <button onClick={() => downloadBlob(new Blob([buildCsv(model)], { type: 'text/csv;charset=utf-8' }), `${p.name.replace(/[^\w.-]+/g, '_')}-findings${coverage.slug ? `-${coverage.slug}` : ''}.csv`)}>Export findings CSV</button>
         <button className="primary" disabled={!complete || inHostFrame()} onClick={() => window.print()} title={inHostFrame() ? 'Printing is not available in this hosted preview' : 'Opens the print dialog — choose “Save as PDF”'}>Print / Save as PDF</button>
         {inHostFrame() && <span className="small muted">Printing is unavailable in this hosted preview — run the app locally to save a PDF.</span>}
       </div>
       {status.failed.length > 0 && <div className="banner warn no-print" role="alert">This report is incomplete and should not be issued: {status.failed.slice(0, 5).join('; ')}.</div>}
-      <article className="report" data-testid="report" key={scope}>
+      <article className="report" data-testid="report" key={optsKey}>
         <header className="cover">
           <CoverHeading title={reportTitleOf(p)} name={p.name} logo={logo} />
+          {coverage.heading && <p className="cover-coverage" data-testid="report-coverage">{coverage.heading}</p>}
           <dl className="meta">
             <dt>Reference</dt><dd>{p.reference || '—'}</dd>
             <dt>Property / site</dt><dd>{p.siteName || '—'}</dd>
@@ -231,7 +243,7 @@ export function ReportView({ projectId }: { projectId: string }) {
             <dt>Client</dt><dd>{p.client || '—'}</dd>
             <dt>Inspector</dt><dd>{p.inspector || '—'}</dd>
             <dt>Inspection date</dt><dd>{p.inspectionDate}</dd>
-            {scope !== 'all' && <><dt>Items</dt><dd data-testid="report-scope">{scope === 'outstanding' ? 'Outstanding items only' : 'Completed items only'} · as at {shortDate(new Date().toISOString())}</dd></>}
+            {(coverage.heading || coverage.scope) && <><dt>Report covers</dt><dd data-testid="report-scope">{[coverage.heading, coverage.scope].filter(Boolean).join(' · ')} · as at {shortDate(new Date().toISOString())}</dd></>}
           </dl>
           {p.isSample && <p className="sample-note">SAMPLE DATA — invented drawings and findings for demonstration only.</p>}
         </header>
