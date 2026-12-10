@@ -153,6 +153,10 @@ export function Workspace({ projectId }: { projectId: string }) {
     if (viewer.kind === 'overview3d') { toast('info', 'Select a floor first, then switch to 2D.'); return; }
     setViewer(viewer.kind === 'floor2d' ? { kind: 'isolated3d', floorId: viewer.floorId } : { kind: 'floor2d', floorId: viewer.floorId });
   };
+  // ‹ › in the finding panel step through the findings list as it is shown (its filters and search included)
+  const [shownIds, setShownIds] = useState<string[] | null>(null);
+  const navOrder = selectedId && shownIds?.includes(selectedId) ? shownIds : findings.map((f) => f.id);
+  const navAt = selectedId ? navOrder.indexOf(selectedId) : -1;
   const selectFinding = (id: string) => {
     const f = findings.find((x) => x.id === id);
     if (!f) return;
@@ -162,6 +166,11 @@ export function Workspace({ projectId }: { projectId: string }) {
       if (currentFloorId !== f.floorId) setViewer({ kind: viewer.kind === 'floor2d' ? 'floor2d' : 'isolated3d', floorId: f.floorId });
     };
     if (currentFloorId !== f.floorId) guardDiscard(go2); else go2();
+  };
+  const nav = navAt < 0 ? undefined : {
+    position: navAt + 1, total: navOrder.length,
+    prev: navAt > 0 ? () => selectFinding(navOrder[navAt - 1]) : undefined,
+    next: navAt < navOrder.length - 1 ? () => selectFinding(navOrder[navAt + 1]) : undefined,
   };
   const togglePlace = () => {
     if (readOnly || viewer.kind === 'overview3d') return;
@@ -279,10 +288,10 @@ export function Workspace({ projectId }: { projectId: string }) {
       <section className="editor"><h2>{interaction.kind === 'relocatePin' ? 'Relocate pin' : 'Add pin'}</h2><p>Tap the plan where the condition is. A target and magnifier will appear so you can fine-tune before saving.</p>
         {formDirty && <p className="small">Draft entries are kept until you cancel.</p>}<button onClick={() => guardDiscard(cancelPlacement)}>Cancel</button></section>
     ) : selected ? (
-      <FindingEditor key={selected.id} finding={selected} allFindings={findings} categories={categories} floors={floors} photos={photos.filter((p) => p.findingId === selected.id)} readOnly={readOnly}
+      <FindingEditor key={selected.id} nav={nav} finding={selected} allFindings={findings} categories={categories} floors={floors} photos={photos.filter((p) => p.findingId === selected.id)} readOnly={readOnly}
         onRelocate={() => startRelocate(selected.id)} onDeleted={() => setSelectedId(null)} onClose={() => setSelectedId(null)} />
     ) : null;
-  const findingsList = <FindingsList findings={findings} floors={floors} categories={categories} selectedId={selectedId} onSelect={(id) => { setDrawer(null); selectFinding(id); setSheetOpen(true); }} />;
+  const findingsList = <FindingsList findings={findings} floors={floors} categories={categories} selectedId={selectedId} onShown={setShownIds} onSelect={(id) => { setDrawer(null); selectFinding(id); setSheetOpen(true); }} />;
   const srLive = (
     <div className="sr-only" aria-live="polite" data-testid="sr-selection">
       {selected ? `Selected ${selected.reference}: ${selected.title}. ${floorMap.get(selected.floorId)?.name}. ${categories.find((c) => c.id === selected.categoryId)?.name}. Severity ${selected.severity.replace('_', ' ')}.` : ''}

@@ -220,3 +220,31 @@ test('rename a project by clicking its name; Esc cancels; a blank name keeps the
   await page.getByRole('button', { name: 'Back to projects' }).click();
   await expect(page.getByText('South Building – fire doors')).toBeVisible();
 });
+
+test('‹ › in the finding panel step through the findings list in its order, following its filters', async ({ page }) => {
+  await openSample(page);
+  const all = await dbAll(page, 'findings');
+  const editor = page.getByTestId('finding-editor');
+  const order = await page.getByTestId('finding-row').locator('strong').allTextContents();
+  await page.getByTestId('finding-row').first().click();
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText(order[0]);
+  await expect(editor.getByTestId('finding-position')).toHaveText(`1 / ${all.length}`);
+  await expect(editor.getByRole('button', { name: 'Previous finding' })).toBeDisabled();
+  // an edit is saved when moving on
+  await editor.getByLabel('Location notes').fill('Checked on re-inspection');
+  await editor.getByRole('button', { name: 'Next finding' }).click();
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText(order[1]);
+  await expect(editor.getByTestId('finding-position')).toHaveText(`2 / ${all.length}`);
+  await expect.poll(async () => (await byRef(page, order[0]))?.locationNotes).toBe('Checked on re-inspection');
+  await editor.getByRole('button', { name: 'Next finding' }).click();
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText(order[2]); // crosses to the next floor
+  await editor.getByRole('button', { name: 'Previous finding' }).click();
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText(order[1]);
+  // with the list filtered, ‹ › only visit what is listed
+  await page.getByLabel('Filter by floor').selectOption({ label: 'Level 1' });
+  await page.getByTestId('finding-row').first().click();
+  await expect(editor.getByTestId('finding-position')).toHaveText('1 / 2');
+  await editor.getByRole('button', { name: 'Next finding' }).click();
+  await expect(editor.getByRole('heading', { level: 2 })).toHaveText('L1-002');
+  await expect(editor.getByRole('button', { name: 'Next finding' })).toBeDisabled();
+});

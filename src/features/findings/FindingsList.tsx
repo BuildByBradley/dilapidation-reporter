@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { defectLabels, severityLabel, shortDate, SEVERITIES, type Category, type Finding, type Floor } from '../../lib/types';
 
-export function FindingsList({ findings, floors, categories, selectedId, onSelect }: {
+export function FindingsList({ findings, floors, categories, selectedId, onSelect, onShown }: {
   findings: Finding[]; floors: Floor[]; categories: Category[]; selectedId: string | null; onSelect(id: string): void;
+  /** The findings currently listed (after filters and search), in list order: the finding panel's ‹ › follow it. */
+  onShown?(ids: string[]): void;
 }) {
   const [floor, setFloor] = useState(''), [cat, setCat] = useState(''), [sev, setSev] = useState(''), [q, setQ] = useState(''), [done, setDone] = useState('');
   const listRef = useRef<HTMLUListElement>(null);
@@ -11,6 +13,14 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
   const shown = findings.filter((f) =>
     (!floor || f.floorId === floor) && (!cat || f.categoryId === cat) && (!sev || f.severity === sev) && (!done || (done === 'completed') === !!f.completed) &&
     (!q || `${f.reference} ${f.title} ${f.description} ${f.locationNotes}`.toLowerCase().includes(q.toLowerCase())));
+
+  const shownKey = shown.map((f) => f.id).join(',');
+  useEffect(() => { onShown?.(shownKey ? shownKey.split(',') : []); }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // keep the selected finding in view as ‹ › step through the list
+  useEffect(() => {
+    if (!selectedId) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-finding-id="${selectedId}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedId]);
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -36,7 +46,7 @@ export function FindingsList({ findings, floors, categories, selectedId, onSelec
       <ul ref={listRef} onKeyDown={onKey} className="finding-list">
         {shown.map((f) => (
           <li key={f.id}>
-            <button className={`finding-row${f.id === selectedId ? ' selected' : ''}`} aria-pressed={f.id === selectedId} onClick={() => onSelect(f.id)} data-testid="finding-row">
+            <button className={`finding-row${f.id === selectedId ? ' selected' : ''}`} aria-pressed={f.id === selectedId} onClick={() => onSelect(f.id)} data-testid="finding-row" data-finding-id={f.id}>
               <span className="swatch" style={{ background: catMap.get(f.categoryId)?.colour }} aria-hidden="true" />
               <span className="finding-text">
                 <span><strong>{f.reference}</strong> {f.title}{f.completed && <span className="done-badge" title={f.completedAt ? `Completed ${shortDate(f.completedAt)}` : 'Completed'}>✓ Completed</span>}</span>

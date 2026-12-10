@@ -460,3 +460,8 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .name-edit:hover, .name-edit:focus-visible { background: #eef3fb; outline: 1px solid var(--line); }
 .name-edit .pencil { font-size: .8em; color: var(--muted); opacity: 0; } .name-edit:hover .pencil, .name-edit:focus-visible .pencil { opacity: 1; }
 .name-form { min-width: 0; flex: 0 1 26em; } .name-input { width: 100%; font: inherit; font-size: 1.1rem; font-weight: 700; padding: 4px 8px; }
+/* ‹ › previous / next finding in the finding panel header */
+.finding-nav { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+.finding-nav .icon-btn { width: 40px; height: 36px; font-size: 1.5rem; line-height: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.finding-nav .icon-btn:disabled { opacity: .35; }
+.finding-nav [data-testid="finding-position"] { min-width: 3.5em; text-align: center; }
