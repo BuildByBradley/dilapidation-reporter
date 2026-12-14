@@ -12,7 +12,11 @@ import { SaveIndicator } from '../../components/SaveIndicator';
 import paragonLogo from '../../assets/paragon-logo.png';
 import { isPracticeEmail, listMembers, useProfile, useProjectRole } from '../../sync/cloud';
 
-type Status = { loaded: number; total: number; failed: string[] };
+/** Why an image could not be shown: its file is not on this device (yet), or the browser could not read it. */
+type FailWhy = 'missing' | 'unreadable' | 'deleted';
+type Failure = { key: string; why?: FailWhy };
+type Status = { loaded: number; total: number; failed: Failure[] };
+type Track = (ok: boolean, key: string, why?: FailWhy) => void;
 
 /** Widest a logo may be on the cover; a wider one is scaled down and centred in the band. */
 const LOGO_MAX_W_MM = 75;
@@ -101,8 +105,9 @@ let active = 0; const waiting: (() => void)[] = [];
 const acquire = () => new Promise<void>((res) => { if (active < 4) { active++; res(); } else waiting.push(() => { active++; res(); }); });
 const release = () => { active--; waiting.shift()?.(); };
 
-function useBlobUrl(load: () => Promise<Blob | undefined>, key: string, onDone: (ok: boolean, key: string) => void) {
+function useBlobUrl(load: () => Promise<Blob | undefined>, key: string, onDone: Track) {
   const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState<FailWhy | null>(null);
   useEffect(() => {
     let live = true, made: string | undefined;
     (async () => {
@@ -112,18 +117,28 @@ function useBlobUrl(load: () => Promise<Blob | undefined>, key: string, onDone: 
         if (!live) return;
         if (!b) throw new Error('missing');
         made = URL.createObjectURL(b); setUrl(made);
-      } catch { onDone(false, key); } finally { release(); }
+      } catch (e) {
+        const why: FailWhy = e instanceof Error && (e.message === 'missing' || e.message === 'deleted') ? e.message : 'unreadable';
+        if (live) setFailed(why);
+        onDone(false, key, why);
+      } finally { release(); }
     })();
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  return url;
+  return { url, failed, setFailed };
 }
 
-function ReportImage({ id, load, alt, className, track }: { id: string; load: () => Promise<Blob | undefined>; alt: string; className?: string; track: (ok: boolean, key: string) => void }) {
-  const url = useBlobUrl(load, id, track);
+const FAIL_TEXT: Record<FailWhy, string> = {
+  missing: 'Photo not on this device yet',
+  unreadable: 'Photo could not be read',
+  deleted: 'Photo was deleted — only a broken link is left',
+};
+function ReportImage({ id, load, alt, className, track }: { id: string; load: () => Promise<Blob | undefined>; alt: string; className?: string; track: Track }) {
+  const { url, failed, setFailed } = useBlobUrl(load, id, track);
+  if (failed) return <div className={`report-img-placeholder failed ${className ?? ''}`} role="img" aria-label={`${alt}: ${FAIL_TEXT[failed]}`}>⚠ {FAIL_TEXT[failed]}</div>;
   if (!url) return <div className={`report-img-placeholder ${className ?? ''}`}>Loading image…</div>;
-  return <img className={className} src={url} alt={alt} decoding="sync" onLoad={() => track(true, id)} onError={() => track(false, id)} />;
+  return <img className={className} src={url} alt={alt} decoding="sync" onLoad={() => track(true, id)} onError={() => { setFailed('unreadable'); track(false, id, 'unreadable'); }} />;
 }
 
 export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: string; initial?: ReportOptions }) {
@@ -168,7 +183,7 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
         if (!f.planAssetId) continue;
         const a = assets.get(f.planAssetId);
         const blob = a && bundle.blobs.get(a.reportBlobId ?? a.displayBlobId);
-        if (!blob) { setStatus((st) => ({ ...st, failed: [...st.failed, `Plan image for ${f.name}`] })); continue; }
+        if (!blob) { setStatus((st) => ({ ...st, failed: [...st.failed, { key: `plan-${f.id}`, why: 'missing' }] })); continue; }
         const bmp = await createImageBitmap(blob);
         try {
           s[f.id] = await planSnapshotBlob(bmp, f.findings.map((x) => ({ n: String(referenceNumber(x.reference)), u: x.u, v: x.v, colour: x.categoryColour })));
@@ -181,7 +196,7 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
         if (!live) return;
       }
       setSnaps(s); setInsets(ins); setDetails(det);
-    })().catch((e) => setStatus((st) => ({ ...st, failed: [...st.failed, `Plan rendering failed: ${e instanceof Error ? e.message : String(e)}`] })));
+    })().catch((e) => setStatus((st) => ({ ...st, failed: [...st.failed, { key: `Plan drawing failed: ${e instanceof Error ? e.message : String(e)}` }] })));
     return () => { live = false; };
   }, [bundle, model, assets]);
 
@@ -192,10 +207,41 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
     return model.floors.filter((f) => f.planAssetId).length
       + model.floors.reduce((n, f) => n + (f.planAssetId ? 2 : 1) * f.findings.length + f.findings.reduce((m, x) => m + x.photos.length, 0), 0);
   }, [model]);
-  const track = (ok: boolean, key: string) => {
+  const track: Track = (ok, key, why) => {
     if (seen.current.has(key + (ok ? '+' : '-'))) return;
     seen.current.add(key + (ok ? '+' : '-'));
-    setStatus((s) => ok ? { ...s, loaded: s.loaded + 1 } : { ...s, failed: [...s.failed, `Image ${key}`] });
+    setStatus((s) => ok ? { ...s, loaded: s.loaded + 1 } : { ...s, failed: [...s.failed, { key, why }] });
+  };
+  // What each image is, in words people use ("D00-012 · Photo 3"), so a failure can be found and fixed.
+  const imageNames = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of model?.floors ?? []) {
+      m.set(`plan-${f.id}`, `${f.name} floor plan`);
+      for (const x of f.findings) {
+        m.set(`inset-${x.id}`, `${x.reference} · key plan`); m.set(`detail-${x.id}`, `${x.reference} · close-up plan`);
+        x.photos.forEach((ph, i) => m.set(`photo-${ph.id}`, `${x.reference} “${x.title}” · Photo ${i + 1}${ph.caption ? ` (${ph.caption})` : ''} · ${f.name}`));
+      }
+    }
+    return m;
+  }, [model]);
+  const [reloads, setReloads] = useState(0);
+  const tryAgain = async () => {
+    try {
+      const b = await repo.loadBundle(projectId);
+      seen.current.clear(); setStatus({ loaded: 0, total: 0, failed: [] }); setSnaps({}); setInsets({}); setDetails({}); setBundle(b); setReloads((n) => n + 1);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const removeBroken = async () => {
+    const ids = status.failed.filter((f) => f.why === 'deleted' && f.key.startsWith('photo-')).map((f) => f.key.slice('photo-'.length));
+    try { for (const id of ids) await repo.deletePhoto(id); await tryAgain(); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const goTo = (key: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-image-key="${key}"]`);
+    if (!el) return;
+    // images above may still be loading and push it down: re-aim a few times while the page settles
+    for (const ms of [0, 250, 700, 1500]) setTimeout(() => el.scrollIntoView({ block: 'center' }), ms);
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   };
   const complete = !!model && fontsReady && status.loaded >= total && status.failed.length === 0;
   const keyedUrls = useRef(new Map<string, string>());
@@ -205,7 +251,7 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
   if (!bundle || !model) return <div className="page"><main className="content"><p role="status">Preparing report…</p></main></div>;
   const p = bundle.project;
   const logo = coverLogo(p, creator);
-  const photoLoader = (assetId: string) => async () => { const a = assets.get(assetId); return a ? bundle.blobs.get(a.displayBlobId) : undefined; };
+  const photoLoader = (assetId: string) => async () => { const a = assets.get(assetId); if (!a) throw new Error('deleted'); return bundle.blobs.get(a.displayBlobId); };
 
   return (
     <div className="report-page">
@@ -231,8 +277,33 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
         <button className="primary" disabled={!complete || inHostFrame()} onClick={() => window.print()} title={inHostFrame() ? 'Printing is not available in this hosted preview' : 'Opens the print dialog — choose “Save as PDF”'}>Print / Save as PDF</button>
         {inHostFrame() && <span className="small muted">Printing is unavailable in this hosted preview — run the app locally to save a PDF.</span>}
       </div>
-      {status.failed.length > 0 && <div className="banner warn no-print" role="alert">This report is incomplete and should not be issued: {status.failed.slice(0, 5).join('; ')}.</div>}
-      <article className="report" data-testid="report" key={optsKey}>
+      {status.failed.length > 0 && (
+        <div className="banner warn no-print report-failures" role="alert" data-testid="report-failures">
+          <p><strong>This report is incomplete and should not be issued.</strong> {status.failed.length === 1 ? 'One image' : `${status.failed.length} images`} could not be shown:</p>
+          <ul>
+            {status.failed.slice(0, 8).map((f) => (
+              <li key={f.key}>
+                <b>{imageNames.get(f.key) ?? f.key}</b>
+                {f.why === 'missing' && <span> — its file is not on this device yet (it may still be downloading from the cloud).</span>}
+                {f.why === 'unreadable' && <span> — the file could not be read by this browser (it may be damaged).</span>}
+                {f.why === 'deleted' && <span> — this photo was deleted, but a link to it was left on the finding.</span>}
+                {imageNames.has(f.key) && <button className="link" onClick={() => goTo(f.key)}>Go to it</button>}
+              </li>
+            ))}
+            {status.failed.length > 8 && <li>…and {status.failed.length - 8} more.</li>}
+          </ul>
+          {status.failed.some((f) => f.why === 'deleted') && (
+            <p className="small"><button className="primary" onClick={() => void removeBroken()}>Remove the broken photo link{status.failed.filter((f) => f.why === 'deleted').length === 1 ? '' : 's'}</button> — the finding keeps its other photos.</p>
+          )}
+          {status.failed.some((f) => f.why !== 'deleted') && <p className="small">
+            {status.failed.some((f) => f.why === 'missing')
+              ? <>Check the status in the top bar of the inspection says <b>Synced</b> (tap <b>Sync now</b> if it offers), then </>
+              : <>Re-open the finding and replace the photo if it looks wrong, then </>}
+            <button onClick={() => void tryAgain()}>Try again</button>
+          </p>}
+        </div>
+      )}
+      <article className="report" data-testid="report" key={`${optsKey}:${reloads}`}>
         <header className="cover">
           <CoverHeading title={reportTitleOf(p)} name={p.name} logo={logo} />
           {coverage.heading && <p className="cover-coverage" data-testid="report-coverage">{coverage.heading}</p>}
@@ -289,7 +360,7 @@ export function ReportView({ projectId, initial = ALL_FINDINGS }: { projectId: s
   );
 }
 
-function SnapImg({ blob, alt, id, track, keyed, className }: { blob?: Blob; alt: string; id: string; track: (ok: boolean, key: string) => void; keyed: Map<string, string>; className?: string }) {
+function SnapImg({ blob, alt, id, track, keyed, className }: { blob?: Blob; alt: string; id: string; track: Track; keyed: Map<string, string>; className?: string }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!blob) return;
@@ -350,7 +421,7 @@ function photoRows<T>(photos: T[], tracks: number, spanOf: (ph: T) => number): T
   return rows;
 }
 
-function FindingBlock({ x, inset, detail, track, photoLoader, keyed, assets }: { x: ReportFinding; inset?: Blob; detail?: Blob; track: (ok: boolean, key: string) => void; photoLoader: (assetId: string) => () => Promise<Blob | undefined>; keyed: Map<string, string>; assets: Map<string, Asset> }) {
+function FindingBlock({ x, inset, detail, track, photoLoader, keyed, assets }: { x: ReportFinding; inset?: Blob; detail?: Blob; track: Track; photoLoader: (assetId: string) => () => Promise<Blob | undefined>; keyed: Map<string, string>; assets: Map<string, Asset> }) {
   const photos = x.photos.map((ph, i) => {
     const a = assets.get(ph.assetId);
     return { ...ph, n: i + 1, landscape: !a || a.width >= a.height };
@@ -361,7 +432,7 @@ function FindingBlock({ x, inset, detail, track, photoLoader, keyed, assets }: {
   const firstRow = sideRows.slice(0, 2).flat();
   const moreRows = photoRows(sideRows.slice(2).flat(), 6, (ph) => (ph.landscape ? 3 : 2));
   const photoFig = (ph: (typeof photos)[number], span: number) => (
-    <figure key={ph.id} className={`report-photo ${ph.landscape ? 'l' : 'p'}`} style={{ gridColumn: `span ${span}` }}>
+    <figure key={ph.id} className={`report-photo ${ph.landscape ? 'l' : 'p'}`} style={{ gridColumn: `span ${span}` }} data-image-key={`photo-${ph.id}`}>
       <ReportImage id={`photo-${ph.id}`} load={photoLoader(ph.assetId)} alt={ph.caption || `${x.reference} photo ${ph.n}`} track={track} className="report-photo-img" />
       <figcaption><b>{x.reference} · Photo {ph.n}</b>{ph.caption ? ` — ${ph.caption}` : ''}</figcaption>
     </figure>

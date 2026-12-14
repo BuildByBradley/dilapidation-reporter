@@ -471,3 +471,10 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; f
 .report-choice legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
 .report-choice label.inline { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
 .report-choice input { width: 18px; height: 18px; margin: 0; }
+/* report images that could not be shown: easy to spot and to jump to */
+.report-img-placeholder.failed { background: #fdecec; color: #8a1c1c; border: 2px solid #c62828; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.report-failures ul { margin: 6px 0; padding-left: 20px; } .report-failures li { margin: 2px 0; } .report-failures li .link { margin-left: 8px; }
+.report-failures p { margin: 4px 0; }
+@keyframes flash-ring { 0%, 60% { box-shadow: 0 0 0 4px #c62828; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.flash { animation: flash-ring 2.2s ease-out; }
+.thumb.placeholder.broken { display: flex; align-items: center; justify-content: center; background: #fdecec; color: #c62828; border: 2px solid #c62828; font-size: 1.2rem; }

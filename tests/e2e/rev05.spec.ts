@@ -324,3 +324,36 @@ test('Report asks which report: Incomplete, Latent defect, either or both, plus 
   await page.getByRole('button', { name: 'Report', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Which report?' }).getByRole('checkbox', { name: /Latent defect report/ })).toBeChecked();
 });
+
+test('a photo left as a broken link: the report names the defect, Go to it, remove the link; the finding panel marks it', async ({ page }) => {
+  await openSample(page);
+  const photos = await dbAll(page, 'photos');
+  const g1 = await byRef(page, 'G-001');
+  const victim = photos.filter((p) => p.findingId === g1.id).sort((a, b) => a.order - b.order)[0];
+  // simulate the old sync bug: the photo's file record is gone, the photo row is still there
+  await page.evaluate(async (assetId) => {
+    const open = indexedDB.open('dilapidation-inspector');
+    const db: IDBDatabase = await new Promise((res, rej) => { open.onsuccess = () => res(open.result); open.onerror = () => rej(open.error); });
+    const tx = db.transaction('assets', 'readwrite'); tx.objectStore('assets').delete(assetId);
+    await new Promise<void>((res) => { tx.oncomplete = () => res(); }); db.close();
+  }, victim.assetId);
+  await page.reload();
+  // the finding panel shows it as broken
+  await page.getByTestId('finding-row').filter({ hasText: 'G-001' }).click();
+  await expect(page.getByTestId('finding-editor').getByRole('img', { name: /photo deleted/ })).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
+  const banner = page.getByTestId('report-failures');
+  await expect(banner).toContainText('G-001 “Diagonal crack above lobby door” · Photo 1');
+  await expect(banner).toContainText('this photo was deleted');
+  await banner.getByRole('button', { name: 'Go to it' }).click();
+  await expect(page.locator(`[data-image-key="photo-${victim.id}"]`)).toBeInViewport();
+  await expect(page.locator(`[data-image-key="photo-${victim.id}"] .report-img-placeholder.failed`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Print / Save as PDF' })).toBeDisabled();
+  await banner.getByRole('button', { name: /Remove the broken photo link/ }).click();
+  await expect(page.getByTestId('report-status')).toContainText('Ready to print', { timeout: 60_000 });
+  await expect(page.getByTestId('report-failures')).toHaveCount(0);
+  await expect(page.locator('.report-photo')).toHaveCount(photos.length - 1);
+  expect((await dbAll(page, 'photos')).some((p) => p.id === victim.id)).toBe(false);
+});
