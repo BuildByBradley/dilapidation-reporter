@@ -396,6 +396,54 @@ describe('phone → PC live sync', () => {
     again.stop();
   });
 
+  it('a photo deleted on one device stays deleted, even if another device had an unsynced edit to it (no broken link)', async () => {
+    const pc = device('pc'), tab = device('tab');
+    const { f, ph } = await on(pc.db, async () => {
+      const p = await repo.createProject({ name: 'Doors' });
+      const [floor] = await repo.listFloors(p.id);
+      await repo.setFloorPlan(floor.id, img(11));
+      const f = await repo.createFinding({ floorId: floor.id, u: 0.5, v: 0.5, categoryId: (await repo.listCategories(p.id))[0].id, title: 'Fire door' });
+      const ph = await repo.addPhoto(f.id, img(12));
+      await repo.addPhoto(f.id, img(13));
+      return { f, ph };
+    });
+    await pc.engine.start(); await tab.engine.start(); await settle(pc.engine, tab.engine);
+    expect(await tab.db.photos.where('findingId').equals(f.id).count()).toBe(2);
+    // tablet offline: captions the photo; meanwhile the PC deletes it
+    tab.engine.stop();
+    await on(tab.db, () => repo.updatePhotoCaption(ph.id, 'Handle side'));
+    await on(pc.db, () => repo.deletePhoto(ph.id));
+    await settle(pc.engine);
+    const tab2 = new SyncEngine(tab.db, cloud.remote(), 'tab-again', () => {}, () => cloud.online, 0);
+    await tab2.start(); await settle(tab2, pc.engine);
+    for (const d of [pc.db, tab.db]) {
+      expect(await d.photos.get(ph.id)).toBeUndefined();
+      const left = await d.photos.where('findingId').equals(f.id).toArray();
+      expect(left).toHaveLength(1);
+      for (const x of left) expect(await d.assets.get(x.assetId)).toBeTruthy(); // every photo still has its file record
+    }
+    expect(cloud.records.get(`photos:${ph.id}`)?.deleted).toBe(true);
+    pc.engine.stop(); tab2.stop();
+  });
+
+  it('an incoming photo whose file record was deleted is not stored as a broken link', async () => {
+    const pc = device('pc'), other = device('other');
+    const { ph } = await on(pc.db, async () => {
+      const p = await repo.createProject({ name: 'Stale' });
+      const [floor] = await repo.listFloors(p.id);
+      await repo.setFloorPlan(floor.id, img(14));
+      const f = await repo.createFinding({ floorId: floor.id, u: 0.5, v: 0.5, categoryId: (await repo.listCategories(p.id))[0].id, title: 'Door' });
+      return { ph: await repo.addPhoto(f.id, img(15)) };
+    });
+    await pc.engine.start(); await settle(pc.engine);
+    // as if a stale device re-sent the photo after its file record had been deleted
+    const asset = cloud.records.get(`assets:${ph.assetId}`)!;
+    cloud.records.set(`assets:${ph.assetId}`, { ...asset, deleted: true, data: null });
+    await other.engine.start(); await settle(other.engine);
+    expect(await other.db.photos.get(ph.id)).toBeUndefined();
+    pc.engine.stop(); other.engine.stop();
+  });
+
   it('a device catching up downloads files several at a time and reports how many are left', async () => {
     const phone = device('phone');
     const p = await on(phone.db, async () => {

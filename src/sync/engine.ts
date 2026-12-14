@@ -289,7 +289,10 @@ export class SyncEngine {
     const [local, st] = await Promise.all([table.get(r.id), this.db.sync.get(k)]);
     // our own echo — unless this device no longer has it at all (a full re-read after a refused deletion)
     if (r.device === this.device && (local || st || r.deleted)) return;
-    if (local && st && contentHash(r.kind, local) !== st.hash) return; // unsynced local edit wins; it is uploaded next
+    // An unsynced local edit wins (it is uploaded next) — except over the deletion of a photo or its file record:
+    // the files are gone from the cloud, so keeping the row would leave a link to a photo that no longer exists.
+    const filesGone = r.deleted && (r.kind === 'photos' || r.kind === 'assets');
+    if (local && st && contentHash(r.kind, local) !== st.hash && !filesGone) return;
     if (!local && st && !r.deleted) return; // deleted here but not yet uploaded: the deletion wins
     if (r.deleted) {
       if (local) {
@@ -304,7 +307,12 @@ export class SyncEngine {
     if (!(local && contentHash(r.kind, local) === h)) {
       if (r.kind === 'assets') await this.fetchBlobs(r.data as Asset);
       if (r.kind === 'floors' && (r.data as Floor).planAssetId) await this.ensureAsset((r.data as Floor).planAssetId!);
-      if (r.kind === 'photos') { await this.ensureAsset((r.data as Photo).assetId); await this.ensureRecord('findings', (r.data as Photo).findingId); }
+      if (r.kind === 'photos') {
+        await this.ensureAsset((r.data as Photo).assetId);
+        // its file record was deleted (a photo removed on another device and re-sent by a stale one): do not keep a broken link
+        if (!(await this.db.assets.get((r.data as Photo).assetId))) return;
+        await this.ensureRecord('findings', (r.data as Photo).findingId);
+      }
       if (r.kind === 'findings') { await this.ensureRecord('floors', (r.data as Finding).floorId); await this.ensureRecord('categories', (r.data as Finding).categoryId); }
       await table.put(r.data);
     }
